@@ -180,7 +180,11 @@ class manager extends asmanager {
             case "dbshow":
 
                 $family = $f3->get('REQUEST.family');
-                $res = $this->ami->DatabaseShow($family);
+                $res = ($this->ami) ? $this->ami->DatabaseShow($family) : false;
+                if(!is_array($res)) {
+                    $res = array();
+                }
+                $finaldata = array();
 
                 header('Content-Type: application/json');
 
@@ -196,10 +200,12 @@ class manager extends asmanager {
                         } else {
 
                             $key = substr($key,strlen($family)+2);
+                            $restkey = '';
                             if(strpos($key,"/")>0) {
                                 list($idx,$restkey) = preg_split("/\//",$key,2);
                             } else {
                                 $idx=0;
+                                $restkey = $key;
                             }
                             $finaldata[$idx][$restkey]=$value;
                         }

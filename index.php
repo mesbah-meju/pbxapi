@@ -5,7 +5,10 @@
 
 $f3=require('lib/base.php');
 $f3->set('AUTOLOAD','models/; controllers/');
-$f3->set('DEBUG',255);
+// Keep API responses as clean JSON (DEBUG=255 emits notices/warnings into the HTTP body).
+$f3->set('DEBUG',0);
+@ini_set('display_errors', '0');
+@ini_set('html_errors', '0');
 
 if(!is_file("/etc/issabel.conf")) {
     throw new RuntimeException('/etc/issabel.conf not found');

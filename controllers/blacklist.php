@@ -37,9 +37,15 @@ class blacklist extends rest {
         $results = array();
 
         // Get ASTDB entries
-        $res = $ami->DatabaseShow('blacklist');
+        $res = ($ami) ? $ami->DatabaseShow('blacklist') : false;
+        if(!is_array($res)) {
+            $res = array();
+        }
         foreach($res as $key=>$val) {
             $partes = preg_split("/\//",$key);
+            if(!isset($partes[2])) {
+                continue;
+            }
             $number       = $partes[2];
             $description  = $val;
 
@@ -73,12 +79,18 @@ class blacklist extends rest {
         $term = $f3->get('PARAMS.term');
 
         // Get ASTDB entries
-        $res = $ami->DatabaseShow('blacklist');
+        $res = ($ami) ? $ami->DatabaseShow('blacklist') : false;
+        if(!is_array($res)) {
+            $res = array();
+        }
         foreach($res as $key=>$val) {
             $partes       = preg_split("/\//",$key);
+            if(!isset($partes[2])) {
+                continue;
+            }
             $number       = $partes[2];
             $description  = $val;
-            if(strpos($number,$term) || strpos($description,$term)) {
+            if(strpos($number,$term) !== false || strpos($description,$term) !== false) {
                 $results[] = array("number"=>$number,"description"=>$description);
             }
         }

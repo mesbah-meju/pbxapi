@@ -1,28 +1,6 @@
 <?php
-/* vim: set expandtab tabstop=4 softtabstop=4 shiftwidth=4:
-  +----------------------------------------------------------------------+
-  | Issabel version 4.0                                                  |
-  | http://www.issabel.org                                               |
-  +----------------------------------------------------------------------+
-  | Copyright (c) 2018 Issabel Foundation                                |
-  +----------------------------------------------------------------------+
-  | This program is free software: you can redistribute it and/or modify |
-  | it under the terms of the GNU General Public License as published by |
-  | the Free Software Foundation, either version 3 of the License, or    |
-  | (at your option) any later version.                                  |
-  |                                                                      |
-  | This program is distributed in the hope that it will be useful,      |
-  | but WITHOUT ANY WARRANTY; without even the implied warranty of       |
-  | MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the        |
-  | GNU General Public License for more details.                         |
-  |                                                                      |
-  | You should have received a copy of the GNU General Public License    |
-  | along with this program.  If not, see <http://www.gnu.org/licenses/> |
-  +----------------------------------------------------------------------+
-  | The Initial Developer of the Original Code is Issabel LLC            |
-  +----------------------------------------------------------------------+
-  $Id: queues.php, Tue 04 Sep 2018 09:54:37 AM EDT, nicolas@issabel.com
-*/
+
+// completely customized by mesbah
 
 class queues extends rest {
 
@@ -238,11 +216,12 @@ class queues extends rest {
 
     protected $validations = array(
         'ring_strategy'         => array('ringall','leastrecent','fewestcalls','random','rrmemory','rrordered','linear','wrandom'),
-        'join_emmpty'           => array('yes','no','strict','penalty,paused,invalid,unavailable,inuse,ringing','loose'),
-        'leave_when_emmpty'     => array('yes','no','strict','penalty,paused,invalid,unavailable,inuse,ringing','loose'),
+        // Native Issabel/FreePBX joinempty / leavewhenempty values (typos join_emmpty/leave_when_emmpty corrected)
+        'join_empty'            => array('yes','no','strict','penalty,paused,invalid,unavailable,inuse,ringing','loose'),
+        'leave_when_empty'      => array('yes','no','strict','penalty,paused,invalid,unavailable,inuse,ringing','loose'),
         'auto_pause'            => array('yes','no','all'),
-        'music_on_hold_ringing' => array(0,1,2),
-        'skip_join_announce'    => array(0,1,2),
+        'music_on_hold_ringing' => array('moh_only','ring_only','agent_ringing',0,1,2,'0','1','2'),
+        'skip_join_announce'    => array(0,1,2,'0','1','2'),
         'cron_dow'              => 'checkCronDow',
         'cron_dom'              => 'checkCronDom',
         'cron_minute'           => 'checkCronMinute',
@@ -329,7 +308,7 @@ class queues extends rest {
         }
 
         // check cron_schedule value and remove other entires that we do not want inserted depending on its value
-        if($post['cron_schedule']<>'custom') {
+        if(isset($post['cron_schedule']) && $post['cron_schedule']<>'custom') {
             unset($post['cron_dom']);
             unset($post['cron_hour']);
             unset($post['cron_dow']);
@@ -340,7 +319,8 @@ class queues extends rest {
             }
         }
 
-        $amidb[] = "QPENALTY/$EXTEN:dynmemberonly:${post['restrict_dynamic_agents']}";
+        $restrict = isset($post['restrict_dynamic_agents']) ? $post['restrict_dynamic_agents'] : 'no';
+        $amidb[] = "QPENALTY/$EXTEN:dynmemberonly:${restrict}";
 
         if($method=='INSERT') {
 
@@ -434,6 +414,13 @@ class queues extends rest {
         }
 
         // Set static members on queues_details
+        if(!isset($post['static_members']) || !is_array($post['static_members'])) {
+            $post['static_members'] = array();
+        }
+        if(!isset($post['dynamic_members']) || !is_array($post['dynamic_members'])) {
+            $post['dynamic_members'] = array();
+        }
+
         $alreadyset=array();
         foreach($post['static_members'] as $data) {
             $data = $this->expand_static_member($data);
@@ -496,7 +483,9 @@ class queues extends rest {
 
             // limit astdb to individual record
             $final = array();
-            $final[$id] = $astdb[$id];
+            if(isset($astdb[$id])) {
+                $final[$id] = $astdb[$id];
+            }
             $astdb = $final;
           
             // Get SQL data
@@ -504,22 +493,29 @@ class queues extends rest {
             $rows = $db->exec($query,array(':id'=>$id));
         }
 
+        if(!is_array($rows)) {
+            $rows = array();
+        }
+
         // Add astdb to response and reformat field results if needed
         foreach($rows as $idx=>$row) {
-            $agents = isset($astdb[$row['extension']]['agents'])?$astdb[$row['extension']]['agents']:array();
+            $exten = isset($row['extension']) ? $row['extension'] : '';
+            $agents = (isset($astdb[$exten]) && isset($astdb[$exten]['agents'])) ? $astdb[$exten]['agents'] : array();
             $rows[$idx]['dynamic_members']=$agents;
-            $rows[$idx]['restrict_dynamic_agents']=$astdb[$row['extension']]['dynmemberonly'];
+            $rows[$idx]['restrict_dynamic_agents']=
+                (isset($astdb[$exten]) && isset($astdb[$exten]['dynmemberonly']))
+                    ? $astdb[$exten]['dynmemberonly']
+                    : 'no';
 
             // convert static members db config to abstract config (tech)number,penalty 
-            if(isset($this->staticmembers[$row['extension']])) {
-                $el = preg_split("/\^/",$this->staticmembers[$row['extension']]);
+            $allstaticmembers = array();
+            if(isset($this->staticmembers[$exten])) {
+                $el = preg_split("/\^/",$this->staticmembers[$exten]);
                 foreach($el as $memb) {
                     $allstaticmembers[]=$this->reduce_static_member($memb);
                 }
-                $rows[$idx]['static_members']=$allstaticmembers;
-            } else {
-                $rows[$idx]['static_members']=array();
             }
+            $rows[$idx]['static_members']=$allstaticmembers;
             
             foreach($row as $fld=>$val) {
                 if(isset($this->field_map[$fld])) {
@@ -531,37 +527,7 @@ class queues extends rest {
         }
 
         if($f3->get('PARAMS.id')=='') {
-            // for collection show only listed or queried fields
-            parse_str($f3->QUERY, $qparams);
-            if(isset($qparams['fields'])) {
-                if($qparams['fields']=='*') {
-                    $otherfields = array_merge($this->config_fields,$this->details_fields);
-                } else {
-                    $otherfields = $f3->split($qparams['fields']);
-                }
-            }
-            $otherfields[]='extension';
-            $otherfields[]='name';
-            $otherfields[] = 'static_members';
-            $otherfields[] = 'dynamic_members';
-
-            foreach($otherfields as $key) {
-                $otherfields[] = isset($this->field_map[$key])?$this->field_map[$key]:$key;
-            }
-
-            $listfields=array();
-            foreach($this->list_fields as $key) {
-                $listfields[] = isset($this->field_map[$key])?$this->field_map[$key]:$key;
-            }
-            $allfields = array_merge($listfields,$otherfields);
-
-            foreach($rows as $idx=>$row) {
-                foreach($row as $key=>$val) {
-                    if(!in_array($key,$allfields)) {
-                        unset($rows[$idx][$key]);
-                    }
-                }
-            }
+            $rows = $this->filterQueueCollectionFields($f3, $rows);
         }
 
         if(is_array($from_child)) {
@@ -574,6 +540,7 @@ class queues extends rest {
     public function search($f3, $from_child=0) {
 
         // SEARCH record or collection based on GET function
+        $errors = array();
 
         if($f3->get('PARAMS.term')=='') {
             $errors[]=array('status'=>'405','detail'=>'Search term not provided');
@@ -604,22 +571,28 @@ class queues extends rest {
 
         $rows = $db->exec($query,array("%".$f3->get('PARAMS.term')."%"));
 
+        if(!is_array($rows)) {
+            $rows = array();
+        }
+
         // Add astdb to response and reformat field results if needed
         foreach($rows as $idx=>$row) {
-            $agents = isset($astdb[$row['extension']]['agents'])?$astdb[$row['extension']]['agents']:array();
+            $exten = isset($row['extension']) ? $row['extension'] : '';
+            $agents = (isset($astdb[$exten]) && isset($astdb[$exten]['agents'])) ? $astdb[$exten]['agents'] : array();
             $rows[$idx]['dynamic_members']=$agents;
-            $rows[$idx]['restrict_dynamic_agents']=$astdb[$row['extension']]['dynmemberonly'];
+            $rows[$idx]['restrict_dynamic_agents']=
+                (isset($astdb[$exten]) && isset($astdb[$exten]['dynmemberonly']))
+                    ? $astdb[$exten]['dynmemberonly']
+                    : 'no';
 
-            // convert static members db config to abstract config (tech)number,penalty 
-            if(isset($this->staticmembers[$row['extension']])) {
-                $el = preg_split("/\^/",$this->staticmembers[$row['extension']]);
+            $allstaticmembers = array();
+            if(isset($this->staticmembers[$exten])) {
+                $el = preg_split("/\^/",$this->staticmembers[$exten]);
                 foreach($el as $memb) {
                     $allstaticmembers[]=$this->reduce_static_member($memb);
                 }
-                $rows[$idx]['static_members']=$allstaticmembers;
-            } else {
-                $rows[$idx]['static_members']=array();
             }
+            $rows[$idx]['static_members']=$allstaticmembers;
             
             foreach($row as $fld=>$val) {
                 if(isset($this->field_map[$fld])) {
@@ -630,39 +603,7 @@ class queues extends rest {
             $rows[$idx] = $this->presentationTransformValues($f3,$rows[$idx]);
         }
 
-        if($f3->get('PARAMS.id')=='') {
-            // for collection show only listed or queried fields
-            parse_str($f3->QUERY, $qparams);
-            if(isset($qparams['fields'])) {
-                if($qparams['fields']=='*') {
-                    $otherfields = array_merge($this->config_fields,$this->details_fields);
-                } else {
-                    $otherfields = $f3->split($qparams['fields']);
-                }
-            }
-            $otherfields[]='extension';
-            $otherfields[]='name';
-            $otherfields[] = 'static_members';
-            $otherfields[] = 'dynamic_members';
-
-            foreach($otherfields as $key) {
-                $otherfields[] = isset($this->field_map[$key])?$this->field_map[$key]:$key;
-            }
-
-            $listfields=array();
-            foreach($this->list_fields as $key) {
-                $listfields[] = isset($this->field_map[$key])?$this->field_map[$key]:$key;
-            }
-            $allfields = array_merge($listfields,$otherfields);
-
-            foreach($rows as $idx=>$row) {
-                foreach($row as $key=>$val) {
-                    if(!in_array($key,$allfields)) {
-                        unset($rows[$idx][$key]);
-                    }
-                }
-            }
-        }
+        $rows = $this->filterQueueCollectionFields($f3, $rows);
 
         $this->outputSuccess($rows);
     }
@@ -755,8 +696,14 @@ class queues extends rest {
                 }
             } 
 
-            $input['restrict_dynamic_agents'] = isset($input['restrict_dynamic_agents'])?$input['restrict_dynamic_agents']:$astdb[$f3->get('PARAMS.id')]['dynmemberonly'];
-            $input['extension'] = $f3->get('PARAMS.id');
+            $qid = $f3->get('PARAMS.id');
+            if(!isset($input['restrict_dynamic_agents'])) {
+                $input['restrict_dynamic_agents'] =
+                    (isset($astdb[$qid]) && isset($astdb[$qid]['dynmemberonly']))
+                        ? $astdb[$qid]['dynmemberonly']
+                        : 'no';
+            }
+            $input['extension'] = $qid;
             $this->create_queue($f3, $input, 'UPDATE');
             $this->applyChanges($input);
         }
@@ -782,21 +729,60 @@ class queues extends rest {
             $this->dieWithErrors($errors);
         }
 
-        // Get next queue number from queues_config table, filling gaps if any
-        $idfield = $this->id_field;
-        $query = "SELECT cast($idfield AS unsigned)+1 AS extension FROM queues_config mo WHERE NOT EXISTS ";
-        $query.= "(SELECT NULL FROM queues_config mi WHERE cast(mi.$idfield AS unsigned) = CAST(mo.$idfield AS unsigned)+ 1) ";
-        $query.= "ORDER BY CAST($idfield AS unsigned) LIMIT 1";
-        $rows  = $db->exec($query);
-        $EXTEN = $rows[0]['extension'];
-        if($EXTEN=='') { $EXTEN=$this->initial_exten_n; }
+        // Honor client-supplied extension; otherwise allocate next available number.
+        $requested = isset($input['extension']) ? trim((string)$input['extension']) : '';
+        if($requested !== '') {
+            if(!preg_match('/^[0-9]+$/', $requested)) {
+                $errors[]=array('status'=>'422','source'=>'extension','detail'=>'Only numeric values allowed');
+                $this->dieWithErrors($errors);
+            }
+            $EXTEN = $requested;
+        } else {
+            $idfield = $this->id_field;
+            $query = "SELECT cast($idfield AS unsigned)+1 AS extension FROM queues_config mo WHERE NOT EXISTS ";
+            $query.= "(SELECT NULL FROM queues_config mi WHERE cast(mi.$idfield AS unsigned) = CAST(mo.$idfield AS unsigned)+ 1) ";
+            $query.= "ORDER BY CAST($idfield AS unsigned) LIMIT 1";
+            $rows  = $db->exec($query);
+            $EXTEN = isset($rows[0]['extension']) ? $rows[0]['extension'] : '';
+            if($EXTEN=='') { $EXTEN=$this->initial_exten_n; }
+        }
         $input['extension'] = $EXTEN;
 
-        // Check if extension number is valid and it has no collitions
+        // Check if extension number is valid and it has no collisions
         $this->dieExtensionDuplicate($f3,$EXTEN);
 
-        // Set default name if not specified
-        $input['descr'] = isset($input['name'])?$input['name']:$input['extension'];
+        // Apply human-readable field transforms / validations (same path as PUT).
+        $input = $this->flatten($input);
+        $input = $this->transformValues($f3,$input);
+        $input = $this->validateValues($f3,$input);
+        $input = $this->unflatten($input);
+
+        // Map API field names back to native DB column / keyword names for create_queue().
+        $field_map_reverse = array_flip($this->field_map);
+        $mapped = array();
+        foreach($input as $key=>$val) {
+            if(array_key_exists($key, $field_map_reverse)) {
+                $mapped[$field_map_reverse[$key]] = $val;
+            } else {
+                $mapped[$key] = $val;
+            }
+        }
+        $input = $mapped;
+
+        // Preserve special non-table keys used by create_queue().
+        if(isset($input['static_members']) && !is_array($input['static_members'])) {
+            $input['static_members'] = array();
+        }
+        if(isset($input['dynamic_members']) && !is_array($input['dynamic_members'])) {
+            $input['dynamic_members'] = array();
+        }
+
+        // Set default name if not specified (create_queue reads `descr`)
+        if(!isset($input['descr']) || $input['descr']==='') {
+            $input['descr'] = isset($input['name']) && $input['name']!==''
+                ? $input['name']
+                : $input['extension'];
+        }
         unset($input['name']);
 
         // Create proper entries in DB and ASTDB
@@ -826,11 +812,19 @@ class queues extends rest {
             $this->dieWithErrors($errors);
         }
 
-        $input = json_decode($f3->get('BODY'),true);
-        if (json_last_error() !== JSON_ERROR_NONE) {
-            $error = json_last_error();
-            $errors[]=array('status'=>'400','detail'=>'Could not decode JSON','code'=>$error);
-            $this->dieWithErrors($errors);
+        // Empty DELETE bodies are valid; only reject malformed non-empty JSON.
+        $rawBody = trim((string)$f3->get('BODY'));
+        $input = array();
+        if($rawBody !== '') {
+            $decoded = json_decode($rawBody, true);
+            if (json_last_error() !== JSON_ERROR_NONE) {
+                $error = json_last_error();
+                $errors[]=array('status'=>'400','detail'=>'Could not decode JSON','code'=>$error);
+                $this->dieWithErrors($errors);
+            }
+            if(is_array($decoded)) {
+                $input = $decoded;
+            }
         }
 
         $allids = explode(",",$f3->get('PARAMS.id'));
@@ -871,15 +865,77 @@ class queues extends rest {
         $this->applyChanges($input);
     }
 
+    /**
+     * Limit collection rows to documented/list/query fields.
+     * Always initializes $otherfields (avoids PHP 7.4 undefined-variable warnings that corrupt JSON).
+     */
+    private function filterQueueCollectionFields($f3, $rows) {
+        if(!is_array($rows)) {
+            return array();
+        }
+
+        parse_str($f3->QUERY, $qparams);
+        $otherfields = array();
+        if(isset($qparams['fields'])) {
+            if($qparams['fields']=='*') {
+                $otherfields = array_merge($this->config_fields,$this->details_fields);
+            } else {
+                $otherfields = $f3->split($qparams['fields']);
+                if(!is_array($otherfields)) {
+                    $otherfields = array();
+                }
+            }
+        }
+        $otherfields[]='extension';
+        $otherfields[]='name';
+        $otherfields[]='static_members';
+        $otherfields[]='dynamic_members';
+        $otherfields[]='restrict_dynamic_agents';
+
+        // Snapshot keys before appending mapped aliases (do not iterate a mutating array).
+        $basefields = $otherfields;
+        foreach($basefields as $key) {
+            $otherfields[] = isset($this->field_map[$key])?$this->field_map[$key]:$key;
+        }
+
+        $listfields=array();
+        foreach($this->list_fields as $key) {
+            $listfields[] = isset($this->field_map[$key])?$this->field_map[$key]:$key;
+        }
+        $allfields = array_merge($listfields,$otherfields);
+
+        foreach($rows as $idx=>$row) {
+            foreach($row as $key=>$val) {
+                if(!in_array($key,$allfields)) {
+                    unset($rows[$idx][$key]);
+                }
+            }
+        }
+
+        return $rows;
+    }
+
     private function get_astdb_qpenalty($f3) {
-        // Get ASTDB entries frokm QPENALTY and populate an array
+        // Get ASTDB entries from QPENALTY and populate an array
         // (Used for dynamic member configuration)
-        $ami  = $f3->get('AMI');;
+        $ami  = $f3->get('AMI');
         $astdb = array();
+        if(!$ami) {
+            return $astdb;
+        }
         $res = $ami->DatabaseShow('QPENALTY');
+        if(!is_array($res)) {
+            return $astdb;
+        }
         foreach($res as $key=>$val) {
             $partes = preg_split("/\//",$key);
+            if(!isset($partes[2]) || !isset($partes[3])) {
+                continue;
+            }
             if($partes[3]=='agents') {
+                if(!isset($partes[4])) {
+                    continue;
+                }
                 $astdb[$partes[2]][$partes[3]][]=$partes[4].",".$val;
             } else {
                 $astdb[$partes[2]][$partes[3]]=$val;
@@ -1009,11 +1065,12 @@ class queues extends rest {
     }
 
     public function presentation_max_wait_mode($data) {
-        $rest = array('app'=>'strict','loose'=>'conf');
+        // DB stores app|conf; API presents strict|loose
+        $rest = array('app'=>'strict','conf'=>'loose');
         if(array_key_exists($data,$rest)) {
             return $rest[$data];
         }
-        return $rest['0'];
+        return 'strict';
     }
 
     public function cron_random($data) {

@@ -320,33 +320,39 @@ class extensions extends rest
             $final['extension_options.call_waiting'] = '';  // if disabled it has no entry, so asume it empty
             $final['dictation.enabled'] = 'no';
 
-            $res = $ami->DatabaseShow('AMPUSER/' . $data['extension']);
-            foreach ($res as $key => $val) {
-                $partes = preg_split("/\//", $key);
-                array_shift($partes);
-                array_shift($partes);
-                array_shift($partes);
-                $astdbkey = implode("/", $partes);
+            $res = ($ami) ? $ami->DatabaseShow('AMPUSER/' . $data['extension']) : false;
+            if(is_array($res)) {
+                foreach ($res as $key => $val) {
+                    $partes = preg_split("/\//", $key);
+                    array_shift($partes);
+                    array_shift($partes);
+                    array_shift($partes);
+                    $astdbkey = implode("/", $partes);
 
-                if ($astdbkey == 'outboundcid') {
-                    continue;
-                } // we already have this in the users table
-                if ($astdbkey == 'device') {
-                    continue;
-                } // we wont use user and device mode in api
-                if ($astdbkey == 'noanswer') {
-                    continue;
-                } // not used anymore? 
+                    if ($astdbkey == 'outboundcid') {
+                        continue;
+                    } // we already have this in the users table
+                    if ($astdbkey == 'device') {
+                        continue;
+                    } // we wont use user and device mode in api
+                    if ($astdbkey == 'noanswer') {
+                        continue;
+                    } // not used anymore? 
 
-                if (array_key_exists('astdb.ampusers.' . $astdbkey, $this->field_map)) {
-                    $reskey = $this->field_map['astdb.ampusers.' . $astdbkey];
-                    $final[$reskey] = $val;
+                    if (array_key_exists('astdb.ampusers.' . $astdbkey, $this->field_map)) {
+                        $reskey = $this->field_map['astdb.ampusers.' . $astdbkey];
+                        $final[$reskey] = $val;
+                    }
                 }
             }
 
-            $res = $ami->DatabaseShow('CW/' . $data['extension']);
-            foreach ($res as $key => $val) {
-                $final[$this->field_map['astdb.cw']] = $val;
+            $res = ($ami) ? $ami->DatabaseShow('CW/' . $data['extension']) : false;
+            if(is_array($res)) {
+                foreach ($res as $key => $val) {
+                    if(isset($this->field_map['astdb.cw'])) {
+                        $final[$this->field_map['astdb.cw']] = $val;
+                    }
+                }
             }
 
             // voicemail configuration
@@ -531,7 +537,20 @@ class extensions extends rest
         $CFRINGTIME  = isset($post['extension_options.call_forward_ring_time']) ? $post['extension_options.call_forward_ring_time'] : 0;
         $CONCURRENCY = isset($post['extension_options.outbound_concurrency_limit']) ? $post['extension_options.outbound_concurrency_limit'] : 0;
         $ANSWERMODE  = isset($post['extension_options.internal_auto_answer']) ? $post['extension_options.internal_auto_answer'] : 'disabled';
-        $OUTBOUNDCID = isset($post['callerid_override.outbound']) ? $post['callerid_override.outbound'] : '';
+        // Prefer nested API field; accept legacy top-level outboundcid for AstDB + users table.
+        if (array_key_exists('callerid_override.outbound', $post)) {
+            $OUTBOUNDCID = $post['callerid_override.outbound'];
+        } elseif (array_key_exists('outboundcid', $post)) {
+            $OUTBOUNDCID = $post['outboundcid'];
+        } else {
+            $OUTBOUNDCID = '';
+        }
+        if (!array_key_exists('outboundcid', $post)) {
+            $post['outboundcid'] = $OUTBOUNDCID;
+        }
+        if (!array_key_exists('callerid_override.outbound', $post)) {
+            $post['callerid_override.outbound'] = $OUTBOUNDCID;
+        }
         $QSTATE      = isset($post['extension_options.queue_state_detection']) ? $post['extension_options.queue_state_detection'] : 'usestate';
         $RECPRIO     = isset($post['recording.priority']) ? $post['recording.priority'] : 0;
         $RECINEXT    = isset($post['recording.inbound_external']) ? $post['recording.inbound_external'] : 'dontcare';
@@ -1027,25 +1046,99 @@ class extensions extends rest
             $this->dieWithErrors($errors);
         }
 
-        $trunkName = null;
+        // Custom AUTOmAS parameters — strip before ordinary extension field processing.
+        $createOnly = false;
+        if (array_key_exists('create_only', $input)) {
+            $createOnly = filter_var($input['create_only'], FILTER_VALIDATE_BOOLEAN);
+            unset($input['create_only']);
+        }
 
+        $cosContext = null;
+        if (array_key_exists('cos_context', $input)) {
+            if (!is_string($input['cos_context']) || trim($input['cos_context']) === '') {
+                $this->dieWithErrors(array(
+                    array('status' => '422', 'detail' => 'Invalid cos_context')
+                ));
+            }
+            $cosContext = trim($input['cos_context']);
+            unset($input['cos_context']);
+        }
+
+        $trunkName = null;
         if (array_key_exists('trunk_name', $input)) {
-            if (
-                !is_string($input['trunk_name']) ||
-                trim($input['trunk_name']) === ''
-            ) {
+            if (!is_string($input['trunk_name']) || trim($input['trunk_name']) === '') {
+                $this->dieWithErrors(array(
+                    array('status' => '422', 'detail' => 'Invalid trunk_name')
+                ));
+            }
+            $trunkName = trim($input['trunk_name']);
+            unset($input['trunk_name']);
+        }
+
+        if ($cosContext !== null && $trunkName !== null && $cosContext !== $trunkName) {
+            $this->dieWithErrors(array(
+                array(
+                    'status' => '422',
+                    'detail' => 'Conflicting cos_context and trunk_name values'
+                )
+            ));
+        }
+
+        // Normalize Outbound CID from nested and/or top-level forms before flatten/map.
+        $outboundCidProvided = false;
+        $outboundCidValue = '';
+
+        if (isset($input['callerid_override']) && is_array($input['callerid_override'])
+            && array_key_exists('outbound', $input['callerid_override'])
+        ) {
+            $outboundCidProvided = true;
+            $outboundCidValue = trim((string) $input['callerid_override']['outbound']);
+        }
+
+        if (array_key_exists('callerid_override.outbound', $input)) {
+            $flat = trim((string) $input['callerid_override.outbound']);
+            if ($outboundCidProvided && $flat !== $outboundCidValue) {
                 $this->dieWithErrors(array(
                     array(
                         'status' => '422',
-                        'detail' => 'Invalid trunk_name'
+                        'detail' => 'Conflicting outbound CID values'
                     )
                 ));
             }
+            $outboundCidProvided = true;
+            $outboundCidValue = $flat;
+            unset($input['callerid_override.outbound']);
+        }
 
-            $trunkName = $input['trunk_name'];
+        if (array_key_exists('outboundcid', $input)) {
+            $top = trim((string) $input['outboundcid']);
+            if ($outboundCidProvided && $top !== $outboundCidValue) {
+                $this->dieWithErrors(array(
+                    array(
+                        'status' => '422',
+                        'detail' => 'Conflicting outbound CID values'
+                    )
+                ));
+            }
+            $outboundCidProvided = true;
+            $outboundCidValue = $top;
+        }
 
-            // Keep this out of normal extension parameters
-            unset($input['trunk_name']);
+        if ($outboundCidProvided) {
+            if (!isset($input['callerid_override']) || !is_array($input['callerid_override'])) {
+                $input['callerid_override'] = array();
+            }
+            $input['callerid_override']['outbound'] = $outboundCidValue;
+            $input['outboundcid'] = $outboundCidValue;
+        } else {
+            // Omitted CID must not be confused with explicit empty on update.
+            unset($input['outboundcid']);
+            if (isset($input['callerid_override']) && is_array($input['callerid_override'])) {
+                unset($input['callerid_override']['outbound']);
+                if (count($input['callerid_override']) === 0) {
+                    unset($input['callerid_override']);
+                }
+            }
         }
 
         // convert filed mapped names to real field names
@@ -1067,14 +1160,10 @@ class extensions extends rest
         $EXTEN = $f3->get('PARAMS.id');
         $this->data->load(array($this->id_field . '=?', $EXTEN));
 
-        // AUTOmAS: Find matching CoS before creating/updating extension
-        $cos = null;
-
-        if ($trunkName !== null) {
-            $cos = $this->findCosByExactName($f3, $trunkName);
-        }
-
-        if ($cos !== null) {
+        // AUTOmAS: Resolve CoS by explicit context (preferred) or legacy trunk_name.
+        $resolvedCosKey = $cosContext !== null ? $cosContext : $trunkName;
+        if ($resolvedCosKey !== null) {
+            $cos = $this->findCosByExactName($f3, $resolvedCosKey);
             $input['context'] = $cos['context'];
         }
 
@@ -1131,6 +1220,11 @@ class extensions extends rest
             */
             $input = $this->flatten($input);
 
+            if ($outboundCidProvided) {
+                $input['callerid_override.outbound'] = $outboundCidValue;
+                $input['outboundcid'] = $outboundCidValue;
+            }
+
             // Create proper entries in DB and ASTDB
             $this->create_param($f3, $input, 'INSERT');
             $this->create_user($f3, $input, 'INSERT');
@@ -1154,7 +1248,15 @@ class extensions extends rest
             die();
         } else {
 
-            // Exising user with specified extension/id, this is an UPDATE
+            // Existing user with specified extension/id, this is an UPDATE
+            if ($createOnly) {
+                $this->dieWithErrors(array(
+                    array(
+                        'status' => '409',
+                        'detail' => 'Extension already exists'
+                    )
+                ));
+            }
 
             // Populate variable with existing values from entry in users table
             // and override stored values with passed ones
@@ -1179,8 +1281,21 @@ class extensions extends rest
                 $input['dial'] = ($posted_dial <> '') ? $posted_dial : $rews[0]['dial'];
             }
 
+            // When neither cos_context nor trunk_name was supplied, keep the existing CoS context.
+            if ($resolvedCosKey === null) {
+                unset($input['context']);
+            }
+
             // flatten
             $input = $this->flatten($input);
+
+            // Explicit CID (including empty) must update SQL + AstDB; omitted CID preserves existing.
+            if ($outboundCidProvided) {
+                $input['callerid_override.outbound'] = $outboundCidValue;
+                $input['outboundcid'] = $outboundCidValue;
+            } else {
+                unset($input['callerid_override.outbound']);
+            }
 
             //validate
             $input = $this->transformValues($f3, $input);
@@ -1419,7 +1534,8 @@ class extensions extends rest
             $this->saveVoicemail($this->vmconf);
         }
 
-        $this->applyChanges($input);
+        // Apply dialplan reload after extension teardown.
+        $this->applyChanges(array('reload' => true));
     }
 
     public function search($f3, $from_child)
@@ -1522,32 +1638,38 @@ class extensions extends rest
             $final['extension_options.pinless_dialing'] = '';  // if disabled it has no entry, so asume it empty
             $final['extension_options.call_waiting'] = '';  // if disabled it has no entry, so asume it empty
 
-            $res = $ami->DatabaseShow('AMPUSER/' . $data['extension']);
-            foreach ($res as $key => $val) {
-                $partes = preg_split("/\//", $key);
-                array_shift($partes);
-                array_shift($partes);
-                array_shift($partes);
-                $astdbkey = implode("/", $partes);
-                if ($astdbkey == 'outboundcid') {
-                    continue;
-                } // we already have this in the users table
-                if ($astdbkey == 'device') {
-                    continue;
-                } // we wont use user and device mode in api
-                if ($astdbkey == 'noanswer') {
-                    continue;
-                } // not used anymore? 
+            $res = ($ami) ? $ami->DatabaseShow('AMPUSER/' . $data['extension']) : false;
+            if(is_array($res)) {
+                foreach ($res as $key => $val) {
+                    $partes = preg_split("/\//", $key);
+                    array_shift($partes);
+                    array_shift($partes);
+                    array_shift($partes);
+                    $astdbkey = implode("/", $partes);
+                    if ($astdbkey == 'outboundcid') {
+                        continue;
+                    } // we already have this in the users table
+                    if ($astdbkey == 'device') {
+                        continue;
+                    } // we wont use user and device mode in api
+                    if ($astdbkey == 'noanswer') {
+                        continue;
+                    } // not used anymore? 
 
-                if (array_key_exists('astdb.ampusers.' . $astdbkey, $this->field_map)) {
-                    $reskey = $this->field_map['astdb.ampusers.' . $astdbkey];
-                    $final[$reskey] = $val;
+                    if (array_key_exists('astdb.ampusers.' . $astdbkey, $this->field_map)) {
+                        $reskey = $this->field_map['astdb.ampusers.' . $astdbkey];
+                        $final[$reskey] = $val;
+                    }
                 }
             }
 
-            $res = $ami->DatabaseShow('CW/' . $data['extension']);
-            foreach ($res as $key => $val) {
-                $final[$this->field_map['astdb.cw']] = $val;
+            $res = ($ami) ? $ami->DatabaseShow('CW/' . $data['extension']) : false;
+            if(is_array($res)) {
+                foreach ($res as $key => $val) {
+                    if(isset($this->field_map['astdb.cw'])) {
+                        $final[$this->field_map['astdb.cw']] = $val;
+                    }
+                }
             }
 
             // field map on users table

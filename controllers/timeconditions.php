@@ -69,13 +69,23 @@ class timeconditions extends rest {
         $ami = $f3->get('AMI');
 
         $rows = parent::get($f3,1);
+        if(!is_array($rows)) {
+            $rows = array();
+        }
 
         $astdb=array();
         // Get ASTDB entries
-        $res = $ami->DatabaseShow('TC');
-        foreach($res as $key=>$val) {
-            $partes = preg_split("/\//",$key);
-            $astdb[$partes[2]]=$val;
+        if($ami) {
+            $res = $ami->DatabaseShow('TC');
+            if(is_array($res)) {
+                foreach($res as $key=>$val) {
+                    $partes = preg_split("/\//",$key);
+                    if(!isset($partes[2])) {
+                        continue;
+                    }
+                    $astdb[$partes[2]]=$val;
+                }
+            }
         }
 
         foreach($rows as $idx=>$data) {

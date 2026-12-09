@@ -1,29 +1,7 @@
 <?php
-/* vim: set expandtab tabstop=4 softtabstop=4 shiftwidth=4:
-  +----------------------------------------------------------------------+
-  | Issabel version 4.0                                                  |
-  | http://www.issabel.org                                               |
-  +----------------------------------------------------------------------+
-  | Copyright (c) 2018 Issabel Foundation                                |
-  +----------------------------------------------------------------------+
-  | This program is free software: you can redistribute it and/or modify |
-  | it under the terms of the GNU General Public License as published by |
-  | the Free Software Foundation, either version 3 of the License, or    |
-  | (at your option) any later version.                                  |
-  |                                                                      |
-  | This program is distributed in the hope that it will be useful,      |
-  | but WITHOUT ANY WARRANTY; without even the implied warranty of       |
-  | MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the        |
-  | GNU General Public License for more details.                         |
-  |                                                                      |
-  | You should have received a copy of the GNU General Public License    |
-  | along with this program.  If not, see <http://www.gnu.org/licenses/> |
-  +----------------------------------------------------------------------+
-  | The Initial Developer of the Original Code is Issabel LLC            |
-  +----------------------------------------------------------------------+
-  $Id: outboundroutes.php, Tue 04 Sep 2018 09:54:24 AM EDT, nicolas@issabel.com
-*/
 
+// completely customized by mesbah
+ 
 class outboundroutes extends rest {
     protected $table           = "outbound_routes";
     protected $id_field        = 'route_id';
@@ -94,17 +72,25 @@ class outboundroutes extends rest {
     private function check_required_fields($f3,$input) {
 
         $errors = array();
-        $db = $f3->get('DB');
 
         if(isset($input['trunks'])) {
+            if(!is_array($input['trunks'])) {
+                $errors[]=array('status'=>'422','source'=>'trunks','detail'=>'Must be an array');
+                $this->dieWithErrors($errors);
+            }
 
             $all_trunks = $this->get_trunks($f3);
 
             foreach($input['trunks'] as $idx=>$data) {
+                if(!is_array($data)) {
+                    $errors[]=array('status'=>'422','source'=>'trunks.'.$idx,'detail'=>'Must be an object');
+                    continue;
+                }
                 if(!isset($data['trunk_id'])) {
                     $errors[]=array('status'=>'422','source'=>'trunks.trunk_id','detail'=>'Required field missing');
-                }  else {
-                    if(!in_array($data['trunk_id'],$all_trunks)) {
+                } else {
+                    $trunk_id = (string)$data['trunk_id'];
+                    if(!in_array($trunk_id, $all_trunks, true)) {
                         $errors[]=array('status'=>'422','source'=>'trunks.trunk_id','detail'=>'Invalid trunk id');
                     }
                 }
@@ -117,27 +103,36 @@ class outboundroutes extends rest {
             }
         }
 
-        // reject patterns that are non numeric
+        // Align with native FreePBX/Issabel outbound dial patterns (Core::updatePatterns):
+        // allow 0-9, *, #, +, -, ., [], and X/Z/N for all four pattern columns.
         if(isset($input['patterns'])) {
+            if(!is_array($input['patterns'])) {
+                $errors[]=array('status'=>'422','source'=>'patterns','detail'=>'Must be an array');
+                $this->dieWithErrors($errors);
+            }
             if(count($input['patterns'])>0) {
-                $fields = array('match_callerid', 'prepend_digits');
+                $pattern_filter = '/[^0-9\*\#\+\-\.\[\]xXnNzZ]/';
+                $fields = array(
+                    'match_pattern_prefix',
+                    'match_pattern_pass',
+                    'match_callerid',
+                    'prepend_digits'
+                );
                 foreach($input['patterns'] as $idx=>$element) {
-                    foreach($fields as $field) {
-                        if(isset($input['patterns'][$idx][$field])) {
-                            $without_digits = preg_replace("/[^0-9]/", "", $input['patterns'][$idx][$field]);
-                            if($input['patterns'][$idx][$field]<>$without_digits) {
-                                $errors[]=array('status'=>'422','source'=>'patterns.pattern','detail'=>'Incorrect format. Only digits allowed');
-                            }
-                        }
+                    if(!is_array($element)) {
+                        $errors[]=array('status'=>'422','source'=>'patterns.'.$idx,'detail'=>'Must be an object');
+                        continue;
                     }
-                }
-                $fields = array('match_pattern_pass', 'match_pattern_prefix');
-                foreach($input['patterns'] as $idx=>$element) {
                     foreach($fields as $field) {
                         if(isset($input['patterns'][$idx][$field])) {
-                            $without_digits = preg_replace("/[^0-9]XZN\]\[\./i", "", $input['patterns'][$idx][$field]);
-                            if($input['patterns'][$idx][$field]<>$without_digits) {
-                                $errors[]=array('status'=>'422','source'=>'patterns.'.$field,'detail'=>'Incorrect format.');
+                            $value = (string)$input['patterns'][$idx][$field];
+                            $cleaned = preg_replace($pattern_filter, '', $value);
+                            if($value !== $cleaned) {
+                                $errors[]=array(
+                                    'status'=>'422',
+                                    'source'=>'patterns.'.$field,
+                                    'detail'=>'Incorrect format. Allowed: digits, X/Z/N, ., +, *, #, - and []'
+                                );
                             }
                         }
                     }
@@ -153,11 +148,28 @@ class outboundroutes extends rest {
         $db = $f3->get('DB');
         $query = "SELECT trunkid FROM trunks";
         $rows = $db->exec($query);
-        $all_trunks_id = array();
-        foreach($rows as $idx=>$data) {
-           $all_trunks_ids[]=$data['trunkid'];
+        $all_trunks_ids = array();
+        if(is_array($rows)) {
+            foreach($rows as $idx=>$data) {
+               $all_trunks_ids[]=(string)$data['trunkid'];
+            }
         }
         return $all_trunks_ids;
+    }
+
+    /**
+     * Attach route sequence from outbound_route_sequence.
+     */
+    private function attach_sequence($db, &$original_results) {
+        foreach($original_results as $idx=>$mainrow) {
+            $query = "SELECT seq FROM outbound_route_sequence WHERE route_id=?";
+            $rows = $db->exec($query,array($mainrow['id']));
+            if(is_array($rows) && count($rows)>0) {
+                $original_results[$idx]['sequence']=(string)$rows[0]['seq'];
+            } else {
+                $original_results[$idx]['sequence']='';
+            }
+        }
     }
 
     public function get($f3, $from_child=0) {
@@ -165,11 +177,15 @@ class outboundroutes extends rest {
         $db = $f3->get('DB');
 
         $original_results = parent::get($f3,1);
+        if(!is_array($original_results)) {
+            $original_results = array();
+        }
 
         // Look for patterns
         foreach($original_results as $idx=>$mainrow) {
             $query = "SELECT * FROM outbound_route_patterns WHERE route_id=?";
             $rows = $db->exec($query,array($mainrow['id']));
+            if(!is_array($rows)) { $rows = array(); }
             foreach($rows as $idx2=>$data) {
                 foreach($data as $key=>$val) {
                     $finalkey = isset($this->field_map[$key])?$this->field_map[$key]:$key;
@@ -185,6 +201,7 @@ class outboundroutes extends rest {
         foreach($original_results as $idx=>$mainrow) {
             $query = "SELECT * FROM outbound_route_trunks WHERE route_id=? ORDER BY seq";
             $rows = $db->exec($query,array($mainrow['id']));
+            if(!is_array($rows)) { $rows = array(); }
             foreach($rows as $idx2=>$data) {
                 foreach($data as $key=>$val) {
                     $finalkey = isset($this->field_map[$key])?$this->field_map[$key]:$key;
@@ -196,12 +213,14 @@ class outboundroutes extends rest {
             $original_results[$idx]['trunks']=count($rows)>0?$rows:array();
         }
 
+        $this->attach_sequence($db, $original_results);
+
         // Call Recording
         if($this->has_callrecording==1) {
             foreach($original_results as $idx=>$mainrow) {
                 $query = "SELECT callrecording FROM callrecording_module WHERE extension=? AND display='routing'";
                 $rows = $db->exec($query,array($mainrow['id']));
-                if(count($rows)>0) {
+                if(is_array($rows) && count($rows)>0) {
                     $original_results[$idx]['call_recording']=$rows[0]['callrecording'];
                 } else {
                     $original_results[$idx]['call_recording']='';
@@ -214,20 +233,7 @@ class outboundroutes extends rest {
             foreach($original_results as $idx=>$mainrow) {
                 $query = "SELECT pinsets_id FROM pinset_usage WHERE foreign_id=? AND dispname='routing'";
                 $rows = $db->exec($query,array($mainrow['id']));
-                if(count($rows)>0) {
-                    $original_results[$idx]['pinsets_id']=$rows[0]['pinsets_id'];
-                } else {
-                    $original_results[$idx]['pinsets_id']='0';
-                }
-            }
-        }
-
-        // Timegroups
-        if($this->has_timegroups==1) {
-            foreach($original_results as $idx=>$mainrow) {
-                $query = "SELECT id FROM timegroups_groups WHERE id=? AND dispname='routing'";
-                $rows = $db->exec($query,array($mainrow['id']));
-                if(count($rows)>0) {
+                if(is_array($rows) && count($rows)>0) {
                     $original_results[$idx]['pinsets_id']=$rows[0]['pinsets_id'];
                 } else {
                     $original_results[$idx]['pinsets_id']='0';
@@ -243,81 +249,173 @@ class outboundroutes extends rest {
         $errors = array();
         $db = $f3->get('DB');
 
-        parent::delete($f3,1);
+        // DELETE may arrive with Content-Type: application/json and an empty body.
+        // parseInputData must tolerate that; still normalize to an array for applyChanges.
+        $input = $this->parseInputData($f3);
+        if(!is_array($input)) {
+            $input = array();
+        }
+        if(!array_key_exists('reload', $input)) {
+            $input['reload'] = true;
+        }
 
         $allids = $f3->get('PARAMS.id');
+        if($allids==='' || $allids===null) {
+            $errors[]=array('status'=>'405','detail'=>'Cannot delete if no ID is supplied');
+            $this->dieWithErrors($errors);
+        }
 
         $arrids  = preg_split("/,/",$allids);
-        $cuantos = count($arrids);
+        $clean_ids = array();
+        foreach($arrids as $oneid) {
+            $oneid = trim((string)$oneid);
+            if($oneid==='') {
+                continue;
+            }
+            $clean_ids[] = $oneid;
 
+            // Block delete when Class of Service includes this outbound route context.
+            try {
+                $refs = $db->exec(
+                    "SELECT context FROM customcontexts_includes WHERE include=? LIMIT 1",
+                    array('outrt-'.$oneid)
+                );
+                if(is_array($refs) && count($refs)>0) {
+                    $errors[]=array(
+                        'status'=>'409',
+                        'source'=>'id',
+                        'detail'=>'Outbound route is referenced by a Class of Service and cannot be deleted'
+                    );
+                    $this->dieWithErrors($errors);
+                }
+            } catch(\PDOException $e) {
+                // customcontexts module may be absent
+            }
+        }
+
+        if(count($clean_ids)===0) {
+            $errors[]=array('status'=>'405','detail'=>'Cannot delete if no ID is supplied');
+            $this->dieWithErrors($errors);
+        }
+
+        parent::delete($f3,1);
+
+        $cuantos = count($clean_ids);
         $repl    = str_repeat('?,',$cuantos);
         $repl    = substr($repl,0,-1);
 
         $query = "DELETE FROM outbound_route_patterns WHERE route_id IN ($repl)";
-
         try {
-            $db->exec($query,$arrids);
+            $db->exec($query,$clean_ids);
         } catch(\PDOException $e) {
-            $msg  = $e->getMessage();
-            $code = $e->getCode();
-            $errors[]=array('status'=>'500','detail'=>$msg, 'code'=>$code);
+            error_log('PBX outbound route pattern cleanup failure: SQLSTATE '.$e->getCode());
+            $errors[]=array('status'=>'500','detail'=>'Outbound route cleanup failed');
             $this->dieWithErrors($errors);
         }
 
         $query = "DELETE FROM outbound_route_trunks WHERE route_id IN ($repl)";
         try {
-            $db->exec($query,$arrids);
+            $db->exec($query,$clean_ids);
         } catch(\PDOException $e) {
-            $msg  = $e->getMessage();
-            $code = $e->getCode();
-            $errors[]=array('status'=>'500','detail'=>$msg, 'code'=>$code);
+            error_log('PBX outbound route trunk cleanup failure: SQLSTATE '.$e->getCode());
+            $errors[]=array('status'=>'500','detail'=>'Outbound route cleanup failed');
             $this->dieWithErrors($errors);
         }
 
         $query = "DELETE FROM outbound_route_sequence WHERE route_id IN ($repl)";
         try {
-            $db->exec($query,$arrids);
+            $db->exec($query,$clean_ids);
         } catch(\PDOException $e) {
-            $msg  = $e->getMessage();
-            $code = $e->getCode();
-            $errors[]=array('status'=>'500','detail'=>$msg, 'code'=>$code);
+            error_log('PBX outbound route sequence cleanup failure: SQLSTATE '.$e->getCode());
+            $errors[]=array('status'=>'500','detail'=>'Outbound route cleanup failed');
             $this->dieWithErrors($errors);
         }
 
-        $this->applyChanges($input);
+        if($this->has_callrecording==1) {
+            try {
+                $db->exec("DELETE FROM callrecording_module WHERE display='routing' AND extension IN ($repl)", $clean_ids);
+            } catch(\PDOException $e) {
+                error_log('PBX outbound route callrecording cleanup failure: SQLSTATE '.$e->getCode());
+            }
+        }
 
+        if($this->has_pinsets==1) {
+            try {
+                $db->exec("DELETE FROM pinset_usage WHERE dispname='routing' AND foreign_id IN ($repl)", $clean_ids);
+            } catch(\PDOException $e) {
+                error_log('PBX outbound route pinset cleanup failure: SQLSTATE '.$e->getCode());
+            }
+        }
+
+        $this->applyChanges($input);
+    }
+
+    /**
+     * Nested / related payload keys are not columns on outbound_routes.
+     * Strip them before the parent SQL mapper runs.
+     */
+    private function strip_related_fields($input) {
+        if(!is_array($input)) {
+            return array();
+        }
+        unset(
+            $input['patterns'],
+            $input['trunks'],
+            $input['pinsets_id'],
+            $input['call_recording'],
+            $input['sequence'],
+            $input['reload'],
+            $input['route_id'],
+            $input['id']
+        );
+        return $input;
+    }
+
+    private function prepare_parent_body($f3, $input) {
+        $main = $this->strip_related_fields($input);
+        $f3->set('BODY', json_encode($main));
+        $f3->set('SERVER.CONTENT_TYPE', 'application/json');
     }
 
     public function put($f3,$from_child) {
 
-        $db = $f3->get('DB');
+        $errors = array();
 
-        parent::put($f3,1);
+        $route_id = $f3->get('PARAMS.id');
+        if($route_id==='' || $route_id===null) {
+            $errors[]=array('status'=>'405','detail'=>'Unable to update. Missing record id');
+            $this->dieWithErrors($errors);
+        }
 
         $input = $this->parseInputData($f3);
+        if(!is_array($input)) {
+            $input = array();
+        }
 
         $this->check_required_fields($f3,$input);
 
-        $route_id = $f3->get('PARAMS.id');
+        // Omitted patterns/trunks are left unchanged (preserve existing route configuration).
+        $this->prepare_parent_body($f3, $input);
+        parent::put($f3,1);
 
-        if(isset($input['patterns'])) {
-            if(count($input['patterns'])>0) {
-                $this->insert_patterns($f3,$input,$route_id);
-            }
+        if(array_key_exists('patterns', $input)) {
+            $this->insert_patterns($f3,$input,$route_id);
         }
 
-        if(isset($input['trunks'])) {
-            if(count($input['trunks'])>0) {
-                $this->insert_trunks($f3,$input,$route_id);
-            }
+        if(array_key_exists('trunks', $input)) {
+            $this->insert_trunks($f3,$input,$route_id);
         }
 
-        if(isset($input['pinsets_id'])) {
+        if(array_key_exists('pinsets_id', $input)) {
             $this->set_pinsets($f3,$input,$route_id);
         }
 
-        if(isset($input['call_recording'])) {
+        if(array_key_exists('call_recording', $input)) {
             $this->set_callrecording($f3,$input,$route_id);
+        }
+
+        if(array_key_exists('sequence', $input) && $input['sequence']!=='' && $input['sequence']!==null) {
+            $this->set_sequence($f3,$route_id,$input['sequence']);
         }
 
         $this->applyChanges($input);
@@ -326,44 +424,78 @@ class outboundroutes extends rest {
     public function post($f3, $from_child=0) {
 
         $db = $f3->get('DB');
+        $errors = array();
+
+        $input = $this->parseInputData($f3);
+        if(!is_array($input)) {
+            $input = array();
+        }
 
         $this->check_required_fields($f3,$input);
+
+        $forced_id = 0;
+        if(isset($input['route_id'])) {
+            $forced_id = intval($input['route_id']);
+        } elseif(isset($input['id'])) {
+            $forced_id = intval($input['id']);
+        }
+
+        if($forced_id > 0) {
+            $existing = $db->exec("SELECT route_id FROM outbound_routes WHERE route_id=?", array($forced_id));
+            if(is_array($existing) && count($existing) > 0) {
+                $errors[]=array('status'=>'409','source'=>'route_id','detail'=>'Outbound route id already exists');
+                $this->dieWithErrors($errors);
+            }
+        }
+
+        // Parent mapper only receives outbound_routes columns; keep nested payload in $input.
+        $main = $this->strip_related_fields($input);
+        if($forced_id > 0) {
+            $main['route_id'] = (string)$forced_id;
+        }
+        $f3->set('BODY', json_encode($main));
+        $f3->set('SERVER.CONTENT_TYPE', 'application/json');
 
         $route_id = parent::post($f3,1);
 
-        $input = $this->parseInputData($f3);
-
-        $this->check_required_fields($f3,$input);
-
-        if(isset($input['patterns'])) {
-            if(count($input['patterns'])>0) {
-                $this->insert_patterns($f3,$input,$route_id);
-            }
+        if(array_key_exists('patterns', $input)) {
+            $this->insert_patterns($f3,$input,$route_id);
         }
 
-        if(isset($input['trunks'])) {
-            if(count($input['trunks'])>0) {
-                $this->insert_trunks($f3,$input,$route_id);
-            }
+        if(array_key_exists('trunks', $input)) {
+            $this->insert_trunks($f3,$input,$route_id);
         }
 
-        if(isset($input['pinsets_id'])) {
+        if(array_key_exists('pinsets_id', $input)) {
             $this->set_pinsets($f3,$input,$route_id);
         }
 
-        if(isset($input['call_recording'])) {
+        if(array_key_exists('call_recording', $input)) {
             $this->set_callrecording($f3,$input,$route_id);
         }
 
-        $this->insert_sequence($f3,$route_id);
+        if(array_key_exists('sequence', $input) && $input['sequence']!=='' && $input['sequence']!==null) {
+            $this->set_sequence($f3,$route_id,$input['sequence']);
+        } else {
+            $this->insert_sequence($f3,$route_id);
+        }
 
         $this->applyChanges($input);
 
         $loc = $f3->get('REALM');
         header("Location: $loc/$route_id", true, 201);
+        header('Content-Type: application/json;charset=utf-8');
+        $final = array(
+            'status' => 'success',
+            'results' => array(
+                array(
+                    'id' => (string)$route_id,
+                    'name' => isset($input['name']) ? (string)$input['name'] : '',
+                )
+            )
+        );
+        echo json_encode($final);
         die();
-
-
     }
 
     private function set_pinsets($f3,$input,$route_id) {
@@ -372,12 +504,12 @@ class outboundroutes extends rest {
 
         $db = $f3->get('DB');
 
-        $query = "DELETE FROM pinset_usage WHERE foreign_id=?";
-        $rows = $db->exec($query,array($route_id));
+        $query = "DELETE FROM pinset_usage WHERE foreign_id=? AND dispname='routing'";
+        $db->exec($query,array($route_id));
 
         if(intval($input['pinsets_id'])>0) {
             $query = "INSERT INTO pinset_usage (pinsets_id,dispname,foreign_id) VALUES (?,'routing',?)";
-            $rows = $db->exec($query,array($input['pinsets_id'],$route_id));
+            $db->exec($query,array($input['pinsets_id'],$route_id));
         }
     }
 
@@ -387,31 +519,43 @@ class outboundroutes extends rest {
 
         $db = $f3->get('DB');
 
-        $query = "DELETE FROM callrecording_module WHERE extension=?";
-        $rows = $db->exec($query,array($route_id));
+        $query = "DELETE FROM callrecording_module WHERE extension=? AND display='routing'";
+        $db->exec($query,array($route_id));
 
-        if($input['call_recording']<>'') {
+        if(isset($input['call_recording']) && $input['call_recording']<>'') {
             $query = "INSERT INTO callrecording_module (extension,callrecording,display) VALUES (?,?,'routing')";
-            $rows = $db->exec($query,array($route_id,$input['call_recording']));
+            $db->exec($query,array($route_id,$input['call_recording']));
         }
     }
 
     private function insert_sequence($f3,$route_id) {
         $db = $f3->get('DB');
         $query = "SELECT max(seq) AS seq FROM outbound_route_sequence";
-        $row = $db->exec($query,array($route_id));
+        $row = $db->exec($query);
 
-        $lastseq = $row[0]['seq'];
+        $lastseq = (is_array($row) && isset($row[0]['seq'])) ? $row[0]['seq'] : '';
 
-        if($lastseq=='') {
+        if($lastseq=='' || $lastseq===null) {
             $lastseq=0;
         } else {
              $lastseq = intval($lastseq);
              $lastseq = $lastseq+1;
         }
 
-        $query = "INSERT INTO outbound_route_sequence VALUES(?,?)";
+        $query = "INSERT INTO outbound_route_sequence (route_id, seq) VALUES (?,?)";
         $db->exec($query,array($route_id,$lastseq));
+    }
+
+    private function set_sequence($f3,$route_id,$sequence) {
+        $db = $f3->get('DB');
+        $seq = intval($sequence);
+
+        $existing = $db->exec("SELECT route_id FROM outbound_route_sequence WHERE route_id=?", array($route_id));
+        if(is_array($existing) && count($existing)>0) {
+            $db->exec("UPDATE outbound_route_sequence SET seq=? WHERE route_id=?", array($seq, $route_id));
+        } else {
+            $db->exec("INSERT INTO outbound_route_sequence (route_id, seq) VALUES (?,?)", array($route_id, $seq));
+        }
     }
 
     private function insert_patterns($f3,$input,$route_id) {
@@ -428,7 +572,14 @@ class outboundroutes extends rest {
         $query = "DELETE FROM outbound_route_patterns WHERE route_id=?";
         $db->exec($query,array($route_id));
 
+        if(!isset($input['patterns']) || !is_array($input['patterns']) || count($input['patterns'])===0) {
+            return;
+        }
+
         foreach($input['patterns'] as $idx=>$data) {
+            if(!is_array($data)) {
+                continue;
+            }
 
             $fields = array();
             $vals   = array();
@@ -455,13 +606,20 @@ class outboundroutes extends rest {
 
         $defaults = array (
            'trunk_id' => '1',
-           'seq' => '1'
+           'seq' => '0'
         );
 
         $query = "DELETE FROM outbound_route_trunks WHERE route_id=?";
         $db->exec($query,array($route_id));
 
+        if(!isset($input['trunks']) || !is_array($input['trunks']) || count($input['trunks'])===0) {
+            return;
+        }
+
         foreach($input['trunks'] as $idx=>$data) {
+            if(!is_array($data)) {
+                continue;
+            }
 
             $fields = array();
             $vals   = array();
@@ -483,11 +641,11 @@ class outboundroutes extends rest {
     }
 
     public function checked($data) {
-        if($data==1 || $data=="1" || $data==strtolower("on") || $data=='yes') { return 'YES'; } else { return 'off'; }
+        if($data==1 || $data=="1" || $data==strtolower("on") || $data=='yes' || $data=='YES') { return 'YES'; } else { return ''; }
     }
 
     public function presentation_checked($data) {
-        if($data=='YES' || $data='') { return 'yes'; } else { return 'no'; }
+        if($data==='YES' || $data==='yes' || $data==='on' || $data==='1' || $data===1) { return 'yes'; } else { return 'no'; }
     }
 
     protected function checkDigit($data,$field,&$errors) {
@@ -502,7 +660,7 @@ class outboundroutes extends rest {
     }
 
     public function outcid($data) {
-        if($data=='no') { return ''; } else { return 'override_extension'; }
+        if($data=='no' || $data==='' || $data===null) { return ''; } else { return 'override_extension'; }
     }
 
     public function presentation_outcid($data) {
@@ -510,4 +668,3 @@ class outboundroutes extends rest {
     }
 
 }
-

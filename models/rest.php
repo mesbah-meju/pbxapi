@@ -1,28 +1,6 @@
 <?php
-/* vim: set expandtab tabstop=4 softtabstop=4 shiftwidth=4:
-  +----------------------------------------------------------------------+
-  | Issabel version 4.0                                                  |
-  | http://www.issabel.org                                               |
-  +----------------------------------------------------------------------+
-  | Copyright (c) 2018 Issabel Foundation                                |
-  +----------------------------------------------------------------------+
-  | This program is free software: you can redistribute it and/or modify |
-  | it under the terms of the GNU General Public License as published by |
-  | the Free Software Foundation, either version 3 of the License, or    |
-  | (at your option) any later version.                                  |
-  |                                                                      |
-  | This program is distributed in the hope that it will be useful,      |
-  | but WITHOUT ANY WARRANTY; without even the implied warranty of       |
-  | MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the        |
-  | GNU General Public License for more details.                         |
-  |                                                                      |
-  | You should have received a copy of the GNU General Public License    |
-  | along with this program.  If not, see <http://www.gnu.org/licenses/> |
-  +----------------------------------------------------------------------+
-  | The Initial Developer of the Original Code is Issabel LLC            |
-  +----------------------------------------------------------------------+
-  $Id: rest.php, Mon 23 May 2022 04:05:15 PM EDT, nicolas@issabel.com
-*/
+
+// completely customized by mesbah
 
 class rest {
 
@@ -197,7 +175,8 @@ class rest {
 
                     $otherfields=array();
                     if($qparams['fields']=='*') {
-                        $allfields = $this->data->cast();
+                        // Cast the current row mapper ($obj), not the parent cursor.
+                        $allfields = $obj->cast();
                         foreach($allfields as $key=>$val) {
                             $otherfields[]=isset($this->field_map[$key])?$this->field_map[$key]:$key; // stores human readable field name
                         }
@@ -236,6 +215,11 @@ class rest {
         } else {
 
             // individual record
+            if(!$this->module_installed || !is_object($this->data)) {
+                $errors[]=array('status'=>'503','detail'=>'Database mapper is not available for this resource');
+                $this->dieWithErrors($errors);
+            }
+
             if($this->special_unique_condition <> '') {
                 $strcond=array();
                 $conditionfields = preg_split("/,/",$this->special_unique_condition);
@@ -243,7 +227,10 @@ class rest {
                    $strcond[] = "$field=?";
                 }
 
-                $condparameters = preg_split("/\^/",$f3->get('PARAMS.id'));
+                $condparameters = preg_split("/\^/",$f3->get('PARAMS.id'), count($conditionfields));
+                if(count($condparameters) < count($conditionfields)) {
+                    $condparameters = array_pad($condparameters, count($conditionfields), '');
+                }
 
                 if(count($conditionfields)<>count($condparameters)) {
                     // if special condition id does not match the fields defined, return not found
@@ -412,6 +399,12 @@ class rest {
             $this->dieWithErrors($errors);
         }
 
+        // GET short-circuits when the mapper is missing; PUT must not fatal on null $this->data.
+        if(!$this->module_installed || !is_object($this->data)) {
+            $errors[]=array('status'=>'503','detail'=>'Database mapper is not available for this resource');
+            $this->dieWithErrors($errors);
+        }
+
         if($this->special_unique_condition <> '') {
             $strcond=array();
             $conditionfields = preg_split("/,/",$this->special_unique_condition);
@@ -419,7 +412,11 @@ class rest {
                $strcond[] = "$field=?";
             }
 
-            $condparameters = preg_split("/\^/",$f3->get('PARAMS.id'));
+            // Keep empty trailing segment (DID with no CID → "extension^") as a real bind value.
+            $condparameters = preg_split("/\^/",$f3->get('PARAMS.id'), count($conditionfields));
+            if(count($condparameters) < count($conditionfields)) {
+                $condparameters = array_pad($condparameters, count($conditionfields), '');
+            }
 
             if(count($conditionfields)<>count($condparameters)) {
                 // if special condition id does not match the fields defined, return not found
@@ -485,6 +482,11 @@ class rest {
 
         foreach($allids as $oneid) {
 
+            if(!$this->module_installed || !is_object($this->data)) {
+                $errors[]=array('status'=>'503','detail'=>'Database mapper is not available for this resource');
+                $this->dieWithErrors($errors);
+            }
+
             if($this->special_unique_condition <> '') {
                 $strcond=array();
                 $conditionfields = preg_split("/,/",$this->special_unique_condition);
@@ -492,7 +494,10 @@ class rest {
                    $strcond[] = "$field=?";
                 }
 
-                $condparameters = preg_split("/\^/",$oneid);
+                $condparameters = preg_split("/\^/",$oneid, count($conditionfields));
+                if(count($condparameters) < count($conditionfields)) {
+                    $condparameters = array_pad($condparameters, count($conditionfields), '');
+                }
 
                 if(count($conditionfields)<>count($condparameters)) {
                     // if special condition id does not match the fields defined, return not found
@@ -754,21 +759,38 @@ class rest {
 
     /**
      * Gets post data either via headers or in request body in case
-     * of JSON format
+     * of JSON format.
+     *
+     * Empty JSON bodies (common for DELETE with Content-Type: application/json)
+     * are treated as an empty object, not a decode failure.
      */
     public function parseInputData($f3) {
         $errors=array();
-        if($f3->get('SERVER.CONTENT_TYPE')=='application/json') {
-            $input = json_decode($f3->get('BODY'),true);
+        $contentType = strtolower(trim((string)$f3->get('SERVER.CONTENT_TYPE')));
+        $isJson = ($contentType === 'application/json'
+            || strpos($contentType, 'application/json;') === 0);
+        $body = $f3->get('BODY');
+        $body = is_string($body) ? trim($body) : '';
+
+        if($isJson) {
+            if($body === '') {
+                return array();
+            }
+            $input = json_decode($body, true);
             if(json_last_error() !== JSON_ERROR_NONE) {
                 $error = json_last_error();
                 $errors[]=array('status'=>'400','detail'=>'Could not decode JSON','code'=>$error);
                 $this->dieWithErrors($errors);
             }
-        } else {
-            parse_str($f3->get('BODY'),$input);
+            if(!is_array($input)) {
+                return array();
+            }
+            return $input;
         }
-        return $input;
+
+        $input = array();
+        parse_str($body, $input);
+        return is_array($input) ? $input : array();
     }
 
     /**
@@ -893,6 +915,16 @@ class rest {
         $status      = 'fail';
 
         foreach($errors as $idx=>$data) {
+            if(!is_array($data)) {
+                continue;
+            }
+            // Never leak SQLSTATE / PDO / filesystem details to API clients.
+            if(isset($data['detail'])) {
+                $errors[$idx]['detail'] = $this->sanitizePublicErrorDetail($data['detail'], isset($data['status'])?$data['status']:'500');
+            }
+            if(isset($data['code']) && (string)$data['status']==='500') {
+                unset($errors[$idx]['code']);
+            }
             $allstatuses[$data['status']]=1;
             if($data['status']=='500') { $status='error'; }
         }
@@ -904,12 +936,38 @@ class rest {
             $error_status=key($allstatuses);
         }
 
+        if($error_status===null || $error_status==='' || !isset($this->http_errors[$error_status])) {
+            $error_status='500';
+        }
+
         header('Content-Type: application/json;charset=utf-8');
         header($_SERVER['SERVER_PROTOCOL'] . ' '.$this->http_errors[$error_status], true, $error_status);
         $final['status'] = $status;
-        $final['errors'] = $errors;
+        $final['errors'] = array_values($errors);
         echo json_encode($final);
         die();
+    }
+
+    /**
+     * Strip SQL / path / credential leakage from error payloads while keeping validation messages.
+     */
+    protected function sanitizePublicErrorDetail($detail, $status='500') {
+        $detail = is_scalar($detail) ? (string)$detail : 'Unexpected error';
+        $sensitive = (
+            stripos($detail, 'SQLSTATE') !== false
+            || stripos($detail, 'SQL syntax') !== false
+            || stripos($detail, 'PDOException') !== false
+            || stripos($detail, 'mysql') !== false
+            || stripos($detail, '/etc/') !== false
+            || stripos($detail, 'password') !== false
+            || stripos($detail, 'Access denied for user') !== false
+            || stripos($detail, 'Stack trace') !== false
+            || stripos($detail, 'Base table or view not found') !== false
+        );
+        if($sensitive) {
+            return 'A database error occurred while processing the request.';
+        }
+        return $detail;
     }
 
     protected function checkRequiredFields($input) {

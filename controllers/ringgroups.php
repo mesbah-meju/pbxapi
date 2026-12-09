@@ -1,28 +1,6 @@
 <?php
-/* vim: set expandtab tabstop=4 softtabstop=4 shiftwidth=4:
-  +----------------------------------------------------------------------+
-  | Issabel version 4.0                                                  |
-  | http://www.issabel.org                                               |
-  +----------------------------------------------------------------------+
-  | Copyright (c) 2018 Issabel Foundation                                |
-  +----------------------------------------------------------------------+
-  | This program is free software: you can redistribute it and/or modify |
-  | it under the terms of the GNU General Public License as published by |
-  | the Free Software Foundation, either version 3 of the License, or    |
-  | (at your option) any later version.                                  |
-  |                                                                      |
-  | This program is distributed in the hope that it will be useful,      |
-  | but WITHOUT ANY WARRANTY; without even the implied warranty of       |
-  | MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the        |
-  | GNU General Public License for more details.                         |
-  |                                                                      |
-  | You should have received a copy of the GNU General Public License    |
-  | along with this program.  If not, see <http://www.gnu.org/licenses/> |
-  +----------------------------------------------------------------------+
-  | The Initial Developer of the Original Code is Issabel LLC            |
-  +----------------------------------------------------------------------+
-  $Id: ringgroups.php, Tue 04 Sep 2018 09:54:43 AM EDT, nicolas@issabel.com
-*/
+
+// completely customized by mesbah
 
 class ringgroups extends rest {
 
@@ -111,17 +89,32 @@ class ringgroups extends rest {
         $ami = $f3->get('AMI');
 
         $rows = parent::get($f3,1);
+        if(!is_array($rows)) {
+            $rows = array();
+        }
 
-        // Get ASTDB entries
-        $res = $ami->DatabaseShow('RINGGROUP');
-        foreach($res as $key=>$val) {
-            $partes = preg_split("/\//",$key);
-            $astdb[$partes[3]][$partes[2]]=$val;
+        // Get ASTDB entries (missing keys must not emit PHP 7.4 warnings into the JSON body)
+        $astdb = array(
+            'changecid' => array(),
+            'fixedcid'  => array(),
+        );
+        if($ami) {
+            $res = $ami->DatabaseShow('RINGGROUP');
+            if(is_array($res)) {
+                foreach($res as $key=>$val) {
+                    $partes = preg_split("/\//",$key);
+                    if(!isset($partes[2]) || !isset($partes[3])) {
+                        continue;
+                    }
+                    $astdb[$partes[3]][$partes[2]]=$val;
+                }
+            }
         }
 
         foreach($rows as $idx=>$data) {
-            $rows[$idx]['change_callerid']=$astdb['changecid'][$data['extension']];
-            $rows[$idx]['fixed_callerid']=$astdb['fixedcid'][$data['extension']];
+            $exten = isset($data['extension']) ? $data['extension'] : '';
+            $rows[$idx]['change_callerid']=isset($astdb['changecid'][$exten])?$astdb['changecid'][$exten]:'default';
+            $rows[$idx]['fixed_callerid']=isset($astdb['fixedcid'][$exten])?$astdb['fixedcid'][$exten]:'';
         }
 
         if(is_array($from_child)) {

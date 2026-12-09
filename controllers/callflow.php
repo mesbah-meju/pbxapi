@@ -62,11 +62,17 @@ class callflow extends rest {
         $results = array();
         $record  = array();
         // Get ASTDB entries
-        $res = $ami->DatabaseShow('DAYNIGHT');
+        $res = ($ami) ? $ami->DatabaseShow('DAYNIGHT') : false;
+        if(!is_array($res)) {
+            $res = array();
+        }
         foreach($res as $key=>$val) {
             $partes       = preg_split("/\//",$key);
+            if(!isset($partes[2])) {
+                continue;
+            }
             $slot         = substr($partes[2],1);
-            $active       = $this->modes[$val];
+            $active       = isset($this->modes[$val]) ? $this->modes[$val] : $val;
 
             if($f3->get('PARAMS.id')<>'') {
                 if($slot<>$f3->get('PARAMS.id')) { continue; }
@@ -76,7 +82,11 @@ class callflow extends rest {
             $record['is_active']=$active;
             $query = "SELECT dmode,dest FROM daynight WHERE ext = ?";
             $rows = $this->db->exec($query,array($slot));
+            if(!is_array($rows)) { $rows = array(); }
             foreach($rows as $row) {
+               if(!isset($row['dmode']) || !isset($this->field_map[$row['dmode']])) {
+                   continue;
+               }
                $field = $this->field_map[$row['dmode']];
                $record[$field]=$row['dest'];
             }
