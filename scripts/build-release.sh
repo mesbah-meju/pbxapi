@@ -193,10 +193,15 @@ find "${STAGE}/${NAME}" -type f \( \
 
 rm -f "${STAGE}/${NAME}/config/automasapi.conf" 2>/dev/null || true
 
-# Generate package-internal checksums for installed file integrity
+# Generate package-internal checksums for installed file integrity.
+# Do not pipe a shell function through xargs (not an external command).
 (
   cd "${STAGE}/${NAME}"
-  find . -type f ! -name 'checksums.sha256' -print0 | sort -z | xargs -0 sha256_file >checksums.sha256
+  : >checksums.sha256
+  while IFS= read -r -d '' rel; do
+    [[ "$rel" == "./checksums.sha256" ]] && continue
+    sha256_file "$rel" >>checksums.sha256
+  done < <(find . -type f ! -name 'checksums.sha256' -print0 | LC_ALL=C sort -z)
 )
 
 cat >"${STAGE}/${NAME}/RELEASE_INFO.txt" <<EOF
