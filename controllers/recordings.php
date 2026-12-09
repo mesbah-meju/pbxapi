@@ -195,64 +195,83 @@ class recordings extends rest {
     }
 
     private function handleUpload($f3) {
-        // audio recording upload from web control
+        // Audio recording upload — path-constrained and shell-safe.
         $errors = array();
         $db     = $f3->get('DB');
         $post   = $f3->get('POST');
         $FILES  = $f3->get('FILES');
+        $baseDir = '/var/lib/asterisk/sounds/custom';
+        $maxUpload = intval($f3->get('MAX_UPLOAD_SIZE'));
 
-        if(isset($FILES['file'])) {
-            if($FILES['error']==0) {
+        if(!isset($FILES['file']) || !is_array($FILES['file'])) {
+            return 0;
+        }
+        if(!isset($FILES['file']['error']) || $FILES['file']['error'] !== UPLOAD_ERR_OK) {
+            return 0;
+        }
+        if (isset($FILES['file']['size']) && intval($FILES['file']['size']) > $maxUpload) {
+            $errors[]=array('status'=>'413','detail'=>'Uploaded file exceeds size limit');
+            $this->dieWithErrors($errors);
+        }
 
-                $query = "INSERT INTO recordings (displayname,filename) VALUES (?,?)";
-                $db->exec($query,array('','custom/new'));
-                $insertid = $db->lastInsertId();
+        $query = "INSERT INTO recordings (displayname,filename) VALUES (?,?)";
+        $db->exec($query,array('','custom/new'));
+        $insertid = $db->lastInsertId();
 
-                if(!is_dir('/var/lib/asterisk/sounds/custom')) {
-                    mkdir('/var/lib/asterisk/sounds/custom');
-                }
-                $input          = $FILES['file']['tmp_name'];
-                $actualfilename = $FILES['file']['name'];
-                $ext            = pathinfo($actualfilename, PATHINFO_EXTENSION);
-                $basefname      = pathinfo($actualfilename, PATHINFO_FILENAME);
-                $fname          = isset($post['filename'])?$post['filename']:$FILES['file']['name'];
-
-                // only allow letters/digits and dot on filenames
-                $fname = preg_replace("/[^a-zA-Z0-9\.]+/", "", $fname);
-                $basefname = preg_replace("/[^a-zA-Z0-9\.]+/", "", $basefname);
-
-                if($fname=='00000000.wav') {
-                    // use numbered filenames using last insert id
-                    $fname = sprintf('%08d', $insertid).".wav"; 
-                    $basefname = sprintf('%08d', $insertid);
-                }
-
-                $output = "/var/lib/asterisk/sounds/custom/".$fname;
-                if($ext<>'wav') {
-                    $errors[]=array('status'=>'422','detail'=>'Only wav files supported');
-                    $this->dieWithErrors($errors);
-                }
-
-                if(move_uploaded_file($input, $output)) {;
-                    $convertido = preg_replace("/\.wav/","-downsample.wav",$output);
-                    exec("sox $output -c 1 -r 8000 -b 16 $convertido",$salida,$exitcode);
-                    unlink($output);
-                    copy($convertido, $output);
-                    unlink($convertido);
-
-                    $query = "UPDATE recordings SET displayname=?,filename=? WHERE id=?";
-                    $db->exec($query,array($basefname,'custom/'.$basefname,$insertid));
-                    return $insertid;
-                } else {
-                    $query = "DELETE FROM  recordings WHERE displayname=? AND filename=?";
-                    $db->exec($query,array('','custom/new'));
-                    return 0;
-
-                }
-
-
+        if(!is_dir($baseDir)) {
+            if (!mkdir($baseDir, 0750, true) && !is_dir($baseDir)) {
+                $db->exec("DELETE FROM recordings WHERE id=?", array($insertid));
+                $errors[]=array('status'=>'503','detail'=>'Could not create recordings directory');
+                $this->dieWithErrors($errors);
             }
         }
+
+        $tmp = $FILES['file']['tmp_name'];
+        $actualfilename = $FILES['file']['name'];
+        $ext = strtolower(pathinfo($actualfilename, PATHINFO_EXTENSION));
+        $fname = isset($post['filename']) ? $post['filename'] : $FILES['file']['name'];
+        $fname = security::safeFilename($fname);
+        $basefname = security::safeFilename(pathinfo($fname, PATHINFO_FILENAME));
+
+        if($fname === '00000000.wav' || $fname === '') {
+            $fname = sprintf('%08d', $insertid).'.wav';
+            $basefname = sprintf('%08d', $insertid);
+        }
+
+        if($ext !== 'wav' || !preg_match('/\.wav$/i', $fname) || $basefname === '') {
+            $db->exec("DELETE FROM recordings WHERE id=?", array($insertid));
+            $errors[]=array('status'=>'422','detail'=>'Only wav files with safe names are supported');
+            $this->dieWithErrors($errors);
+        }
+
+        $output = security::resolveUnderBase($baseDir, $fname);
+        if ($output === false) {
+            $db->exec("DELETE FROM recordings WHERE id=?", array($insertid));
+            $errors[]=array('status'=>'422','detail'=>'Invalid destination path');
+            $this->dieWithErrors($errors);
+        }
+
+        if(move_uploaded_file($tmp, $output)) {
+            $convertido = preg_replace('/\.wav$/i', '-downsample.wav', $output);
+            if (!security::runSoxConvert($output, $convertido)) {
+                @unlink($output);
+                @unlink($convertido);
+                $db->exec("DELETE FROM recordings WHERE id=?", array($insertid));
+                $errors[]=array('status'=>'500','detail'=>'Audio conversion failed');
+                $this->dieWithErrors($errors);
+            }
+            unlink($output);
+            copy($convertido, $output);
+            unlink($convertido);
+            @chmod($output, 0640);
+
+            $query = "UPDATE recordings SET displayname=?,filename=? WHERE id=?";
+            $db->exec($query,array($basefname,'custom/'.$basefname,$insertid));
+            security::logEvent('config_mutation', array('action' => 'recording_upload', 'id' => $insertid));
+            return $insertid;
+        }
+
+        $db->exec("DELETE FROM recordings WHERE id=?", array($insertid));
         return 0;
     }
 

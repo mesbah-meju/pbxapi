@@ -1,7 +1,5 @@
 <?php
 
-//customized by Mesbah Uddin
-
 class extensions extends rest
 {
     protected $table           = "users";
@@ -226,13 +224,13 @@ class extensions extends rest
         $query .= "FROM users a ";
         $query .= "LEFT JOIN devices b ON a.extension = b.id LEFT JOIN dahdi c ON a.extension=c.id WHERE c.keyword='context' {INDIVIDUAL} ";
         $query .= "UNION ";
-        // custom
+        // tech=custom devices
         $query .=  "SELECT a.extension,b.description AS name,b.tech,b.dial,'' AS secret,'' AS context,IFNULL(emergency_cid,'') AS emergency_cid,outboundcid,sipname,voicemail,";
         $query .= "noanswer_cid,busy_cid,chanunavail_cid,noanswer_dest,busy_dest,chanunavail_dest,ringtimer ";
         $query .= "FROM users a ";
         $query .= "LEFT JOIN devices b ON a.extension = b.id WHERE tech='custom' {INDIVIDUAL} ";
         $query .= "UNION ";
-        // virtual
+        // virtual devices
         $query .=  "SELECT a.extension,b.description AS name,'virtual' AS tech,'' AS  dial,'' AS secret,'' AS context,IFNULL(emergency_cid,'') AS emergency_cid,outboundcid,sipname,voicemail,";
         $query .= "noanswer_cid,busy_cid,chanunavail_cid,noanswer_dest,busy_dest,chanunavail_dest,ringtimer ";
         $query .= "FROM users a ";
@@ -256,10 +254,10 @@ class extensions extends rest
             $query = preg_replace("/{INDIVIDUAL}/", "", $query);
             $rows = $db->exec($query);
         } else {
-            // individual record
+            // individual record — parameterized (no string interpolation into SQL)
             $id    = $f3->get('PARAMS.id');
-            $query = preg_replace("/{INDIVIDUAL}/", "AND a.extension='$id'", $query);
-            $rows = $db->exec($query);
+            $query = preg_replace("/{INDIVIDUAL}/", "AND a.extension=?", $query);
+            $rows = $db->exec($query, array($id, $id, $id, $id, $id));
             $extrafields = '*'; // selecting one record will display all available fields always
         }
 
@@ -268,13 +266,7 @@ class extensions extends rest
 
             $allextrafields = explode(',', $extrafields);
 
-            $techtable = strtolower($data['tech']);
-            if ($techtable == 'iax2') {
-                $techtable = 'iax';
-            }
-            if ($techtable == 'pjsip') {
-                $techtable = 'sip';
-            }
+            $techtable = $this->resolveTechTable($data['tech']);
 
             $final = array();
 
@@ -302,8 +294,8 @@ class extensions extends rest
                 $final['followme.extension_list'] = $data['extension'];
             }
 
-            if ($techtable <> 'custom' && $techtable <> 'virtual') {  // custom extension do not have a table to get extra data from
-                $query = "SELECT keyword,data FROM " . $techtable . " WHERE id=:id AND keyword NOT IN ('secret','context','dial') ORDER BY flags";
+            if ($techtable !== false && $techtable !== 'custom' && $techtable !== 'virtual') {
+                $query = "SELECT keyword,data FROM `" . $techtable . "` WHERE id=:id AND keyword NOT IN ('secret','context','dial') ORDER BY flags";
                 $rews = $db->exec($query, array(':id' => $data['extension']));
 
                 foreach ($rews as $ii => $dd) {
@@ -915,25 +907,22 @@ class extensions extends rest
             }
         }
 
-        $techtable = $TECH;
-        if ($techtable == 'iax2') {
-            $techtable = 'iax';
-        }
-        if ($techtable == 'pjsip') {
-            $techtable = 'sip';
+        $techtable = $this->resolveTechTable($TECH);
+        if ($TECH !== 'virtual' && $TECH !== 'custom' && $techtable === false) {
+            $this->dieWithErrors(array(array('status'=>'422','source'=>'tech','detail'=>'Unsupported technology')));
         }
 
         $current = array();
-        if ($method == 'UPDATE' && $TECH <> 'virtual' && $TECH <> 'custom') {
+        if ($method == 'UPDATE' && $TECH <> 'virtual' && $TECH <> 'custom' && $techtable !== false) {
             // when updating, read stored data from DB and overwrite only supplied data in request
-            $rows = $db->exec("SELECT keyword,data FROM $techtable WHERE id=?", array(1 => $EXTEN));
+            $rows = $db->exec("SELECT keyword,data FROM `" . $techtable . "` WHERE id=?", array(1 => $EXTEN));
             foreach ($rows as $row) {
                 $current[$row['keyword']] = $row['data'];
             }
         }
 
-        if ($TECH <> 'virtual' && $TECH <> 'custom') {
-            $db->exec("DELETE FROM $techtable WHERE id=?", array($EXTEN));
+        if ($TECH <> 'virtual' && $TECH <> 'custom' && $techtable !== false) {
+            $db->exec("DELETE FROM `" . $techtable . "` WHERE id=?", array($EXTEN));
         }
 
         foreach ($defaults as &$valor) {
@@ -961,8 +950,8 @@ class extensions extends rest
                 }
             }
 
-            if ($TECH <> 'virtual' && $TECH <> 'custom') {
-                $db->exec("INSERT INTO $techtable (id,keyword,data,flags) VALUES (?,?,?,?)", array($EXTEN, $valor[0], $valor[1], $valor[2]));
+            if ($TECH <> 'virtual' && $TECH <> 'custom' && $techtable !== false) {
+                $db->exec("INSERT INTO `" . $techtable . "` (id,keyword,data,flags) VALUES (?,?,?,?)", array($EXTEN, $valor[0], $valor[1], $valor[2]));
             }
         }
 
@@ -1046,7 +1035,7 @@ class extensions extends rest
             $this->dieWithErrors($errors);
         }
 
-        // Custom AUTOmAS parameters — strip before ordinary extension field processing.
+        // Automas custom parameters — strip before ordinary extension field processing.
         $createOnly = false;
         if (array_key_exists('create_only', $input)) {
             $createOnly = filter_var($input['create_only'], FILTER_VALIDATE_BOOLEAN);
@@ -1195,16 +1184,9 @@ class extensions extends rest
                 $db->exec("DELETE FROM devices WHERE id = ?", array(1 => $EXTEN));
             }
 
-            $techtable = $TECH;
-            if ($techtable == 'iax2') {
-                $techtable = 'iax';
-            }
-            if ($techtable == 'pjsip') {
-                $techtable = 'sip';
-            }
-
-            if ($techtable <> 'virtual' && $techtable <> 'custom') {
-                $db->exec("DELETE FROM $techtable WHERE id = ?", array(1 => $EXTEN));
+            $techtable = $this->resolveTechTable($TECH);
+            if ($techtable !== false && $techtable !== 'virtual' && $techtable !== 'custom') {
+                $db->exec("DELETE FROM `" . $techtable . "` WHERE id = ?", array(1 => $EXTEN));
             }
 
             // flatten
@@ -1389,16 +1371,9 @@ class extensions extends rest
             $db->exec("DELETE FROM devices WHERE id = ?", array(1 => $EXTEN));
         }
 
-        $techtable = $TECH;
-        if ($techtable == 'iax2') {
-            $techtable = 'iax';
-        }
-        if ($techtable == 'pjsip') {
-            $techtable = 'sip';
-        }
-
-        if ($techtable <> 'virtual' && $techtable <> 'custom') {
-            $db->exec("DELETE FROM $techtable WHERE id = ?", array(1 => $EXTEN));
+        $techtable = $this->resolveTechTable($TECH);
+        if ($techtable !== false && $techtable !== 'virtual' && $techtable !== 'custom') {
+            $db->exec("DELETE FROM `" . $techtable . "` WHERE id = ?", array(1 => $EXTEN));
         }
 
         // flatten
@@ -1473,10 +1448,8 @@ class extensions extends rest
 
             $query = "SELECT tech FROM devices WHERE id=:id";
             $rews  = $db->exec($query, array(':id' => $oneid));
-            $tech  = $rews[0]['tech'];
-            if ($tech == "pjsip") {
-                $tech = "sip";
-            }
+            $techRaw = isset($rews[0]['tech']) ? $rews[0]['tech'] : '';
+            $tech = $this->resolveTechTable($techRaw);
 
             if ($this->data->dry()) {
                 $errors[] = array('status' => '404', 'detail' => 'Could not find a record to delete');
@@ -1485,7 +1458,7 @@ class extensions extends rest
 
             // Delete from users table using SQL Mapper
             try {
-                $this->data->erase($this->id_field . "=" . $oneid);
+                $this->data->erase(array($this->id_field . '=?', $oneid));
             } catch (\PDOException $e) {
                 $msg  = $e->getMessage();
                 $code = $e->getCode();
@@ -1494,9 +1467,9 @@ class extensions extends rest
             }
 
             // Delete from tech table using SQL
-            if ($tech <> 'custom' && $tech <> '') {   // virtual extension do not have a devices entry so tech is empty, custom does not have a device table either
+            if ($tech !== false && $tech !== 'custom' && $tech !== 'virtual' && $tech !== '') {
                 try {
-                    $db->exec("DELETE FROM $tech WHERE id=?", array(1 => $oneid));
+                    $db->exec("DELETE FROM `" . $tech . "` WHERE id=?", array(1 => $oneid));
                 } catch (\PDOException $e) {
                     $msg  = $e->getMessage();
                     $code = $e->getCode();
@@ -1506,7 +1479,7 @@ class extensions extends rest
             }
 
             // Delete from devices table using SQL
-            if ($tech <> '') {
+            if ($techRaw !== '') {
                 try {
                     $db->exec("DELETE FROM devices WHERE id=?", array(1 => $oneid));
                 } catch (\PDOException $e) {
@@ -1564,12 +1537,12 @@ class extensions extends rest
         $query .= "noanswer_cid,busy_cid,chanunavail_cid,noanswer_dest,busy_dest,chanunavail_dest FROM users a ";
         $query .= "LEFT JOIN devices b ON a.extension = b.id LEFT JOIN dahdi c ON a.extension=c.id WHERE c.keyword='context' AND (b.description LIKE ? AND a.extension REGEXP ?) ";
         $query .= "UNION ";
-        // custom
+        // tech=custom devices
         $query .=  "SELECT a.extension,b.description AS name,b.tech,b.dial,'' AS secret,'' AS context,IFNULL(emergency_cid,'') AS emergency_cid,outboundcid,sipname,";
         $query .= "noanswer_cid,busy_cid,chanunavail_cid,noanswer_dest,busy_dest,chanunavail_dest FROM users a ";
         $query .= "LEFT JOIN devices b ON a.extension = b.id WHERE tech='custom' AND (b.description LIKE ? AND a.extension REGEXP ?) ";
         $query .= "UNION ";
-        // virtual
+        // virtual devices
         $query .=  "SELECT a.extension,b.description AS name,'virtual' AS tech,'' AS  dial,'' AS secret,'' AS context,IFNULL(emergency_cid,'') AS emergency_cid,outboundcid,sipname,";
         $query .= "noanswer_cid,busy_cid,chanunavail_cid,noanswer_dest,busy_dest,chanunavail_dest FROM users a ";
         $query .= "LEFT JOIN devices b ON a.extension = b.id WHERE tech is NULL AND (b.description LIKE ? AND a.extension REGEXP ?) ";
@@ -1614,15 +1587,12 @@ class extensions extends rest
 
             $allextrafields = explode(',', $extrafields);
 
-            $tech = $data['tech'];
-            if ($tech == 'iax2') {
-                $tech = 'iax';
-            }
+            $tech = $this->resolveTechTable($data['tech']);
 
             $final = array();
 
-            if ($tech <> 'custom' && $tech <> 'virtual') {  // custom extension do not have a table to get extra data from
-                $query = "SELECT keyword,data FROM " . $tech . " WHERE id=:id AND keyword NOT IN ('secret','context','dial') ORDER BY flags";
+            if ($tech !== false && $tech !== 'custom' && $tech !== 'virtual') {
+                $query = "SELECT keyword,data FROM `" . $tech . "` WHERE id=:id AND keyword NOT IN ('secret','context','dial') ORDER BY flags";
                 $rews = $db->exec($query, array(':id' => $data['extension']));
 
                 foreach ($rews as $ii => $dd) {
@@ -1735,6 +1705,21 @@ class extensions extends rest
         }
 
         $this->outputSuccess($result);
+    }
+
+    /**
+     * Map device technology to an allowlisted SQL table name.
+     */
+    protected function resolveTechTable($tech)
+    {
+        $tech = strtolower(trim((string)$tech));
+        if ($tech === 'custom' || $tech === 'virtual') {
+            return $tech;
+        }
+        if ($tech === '') {
+            return 'virtual';
+        }
+        return security::allowedTechTable($tech);
     }
 
     private function generateRandomString($length = 10)
@@ -2263,10 +2248,12 @@ class extensions extends rest
             }
         }
 
+        security::requirePermission($f3, security::PERM_AMI);
+        $mgruser = $f3->get('MGRUSER');
         $mgrpass = $f3->get('MGRPASS');
         $ami = new asteriskmanager();
         $errors = array();
-        $connected = $ami->connect("localhost", "admin", $mgrpass, 'off', $errors);
+        $connected = $ami->connect('localhost', $mgruser, $mgrpass, 'off', $errors);
 
         $nowIso = date('c');
 

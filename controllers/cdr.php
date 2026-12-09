@@ -9,7 +9,7 @@ class cdr
 
     public function __construct($f3)
     {
-        $f3->set('CORS.origin', '*');
+        security::applyCors($f3);
         header('Cache-Control: no-store');
 
         $auth = new authorize();
@@ -146,11 +146,16 @@ class cdr
 
     public function get($f3, $params = array())
     {
-        $this->respondError(404, 'not_found', 'Use /cdr/records, /cdr/latest, or /cdr/schema.');
+        $this->respondError(
+            404,
+            'not_found',
+            'Use /cdr/records, /cdr/latest, /cdr/schema, or authenticated /cdr/db-repair/status.'
+        );
     }
 
     public function post($f3, $params = array())
     {
+        // Schema repair is routed to cdrrepair (/cdr/db-repair), not generic CDR POST.
         $this->methodNotAllowed();
     }
 

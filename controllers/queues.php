@@ -1,7 +1,5 @@
 <?php
 
-// completely customized by mesbah
-
 class queues extends rest {
 
     protected $table           = "queues_config";
@@ -642,8 +640,6 @@ class queues extends rest {
 
             $this->create_queue($f3, $input, 'INSERT');
 
-            //$this->applyChanges($input);
-
             // Return new entity in Location header
             $loc    = $f3->get('REALM');
             header("Location: $loc/".$EXTEN, true, 201);
@@ -966,7 +962,7 @@ class queues extends rest {
 
     private function reduce_static_member($memb) {
         // Given the full queue member name stored in the member field in queues_details
-        // return the short notation for IssabelPBX
+        // Return the short member notation used by the PBX UI
         $member=$memb;
         if(preg_match("/^Local\/([^@]*)[^,]*,(.*)/i",$memb, $matches)) {
             $member = $matches[1].",".$matches[2];

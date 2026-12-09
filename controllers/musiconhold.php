@@ -4,27 +4,11 @@
   | Issabel version 4.0                                                  |
   | http://www.issabel.org                                               |
   +----------------------------------------------------------------------+
-  | Copyright (c) 2018 Issabel Foundation                                |
-  +----------------------------------------------------------------------+
-  | This program is free software: you can redistribute it and/or modify |
-  | it under the terms of the GNU General Public License as published by |
-  | the Free Software Foundation, either version 3 of the License, or    |
-  | (at your option) any later version.                                  |
-  |                                                                      |
-  | This program is distributed in the hope that it will be useful,      |
-  | but WITHOUT ANY WARRANTY; without even the implied warranty of       |
-  | MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the        |
-  | GNU General Public License for more details.                         |
-  |                                                                      |
-  | You should have received a copy of the GNU General Public License    |
-  | along with this program.  If not, see <http://www.gnu.org/licenses/> |
-  +----------------------------------------------------------------------+
-  | The Initial Developer of the Original Code is Issabel LLC            |
-  +----------------------------------------------------------------------+
-  $Id: cidlookup.php, Fri 05 Apr 2019 05:48:47 PM EDT, nicolas@issabel.com
 */
 
 class musiconhold extends rest {
+
+    const MOH_BASE = '/var/lib/asterisk/moh';
 
     function __construct($f3, $ami_connect=0, $sql_mapper=1) {
         parent::__construct($f3,0,0);
@@ -51,10 +35,8 @@ class musiconhold extends rest {
 
     private function get_music($path=null) {
         if ($path === null) {
-            $path = '/var/lib/asterisk/moh';
+            $path = self::MOH_BASE;
         }
-        $i = 1;
-        $arraycount = 0;
         $moh  = array();
         $moh['default']=array();
 
@@ -89,50 +71,64 @@ class musiconhold extends rest {
         foreach($moh as $category=>$files) {
             asort($files);
             if(in_array('.random',$files)) {
-                unset($files['.random']);
-                $files = array_diff($files,array('.random')); // remove .random file
-                $finalmoh[]=array('name'=>$category,'category'=>$category,'files'=>$files,'random'=>'yes');
+                $files = array_diff($files,array('.random'));
+                $finalmoh[]=array('name'=>$category,'category'=>$category,'files'=>array_values($files),'random'=>'yes');
             } else {
-                $finalmoh[]=array('name'=>$category,'category'=>$category,'files'=>$files,'random'=>'no');
+                $finalmoh[]=array('name'=>$category,'category'=>$category,'files'=>array_values($files),'random'=>'no');
             }
         }
 
-        if (isset($moh)) {
-//            $finalmoh[]=array('name'=>'none','category'=>'none','files'=>[],'random'=>'no');
-            return $finalmoh;
-        } else {
-            return [];
+        return $finalmoh;
+    }
+
+    private function categoryRelativeDir($category) {
+        $safe = security::safeCategory($category);
+        if ($safe === '') {
+            return false;
         }
+        if ($safe === 'default') {
+            return '';
+        }
+        return $safe;
     }
 
     public function put($f3,$from_child) {
 
         $errors = array();
 
-        $category = $f3->get('PARAMS.id');
+        $categoryParam = $f3->get('PARAMS.id');
 
-        if($category=='') {
+        if($categoryParam=='') {
             $errors[]=array('status'=>'405','detail'=>'Unable to update. Missing record id');
             $this->dieWithErrors($errors);
         }
 
         $input = $this->parseInputData($f3);
-
-        $category = $input['category'];
-        $category = mb_ereg_replace("([^\w\s\d\-_~,;\[\]\(\).])", '', $category);
-        $category = mb_ereg_replace("([\.]{2,})", '', $category);
-        $category = preg_replace("/ /","_",$category);
-        if($category=='default') { $category=''; } else { $category=$category."/"; }
-
-
-        $file = '/var/lib/asterisk/moh/'.$category.'.random';
-
-        if($input['random']=='yes') {
-            touch($file);
-        } else {
-            unlink($file);
+        $rel = $this->categoryRelativeDir(isset($input['category']) ? $input['category'] : $categoryParam);
+        if ($rel === false) {
+            $errors[]=array('status'=>'422','source'=>'category','detail'=>'Invalid category');
+            $this->dieWithErrors($errors);
         }
 
+        $relative = ($rel === '') ? '.random' : $rel . '/.random';
+        $file = security::resolveUnderBase(self::MOH_BASE, $relative);
+        if ($file === false) {
+            $errors[]=array('status'=>'422','detail'=>'Invalid music-on-hold path');
+            $this->dieWithErrors($errors);
+        }
+
+        if(isset($input['random']) && $input['random']=='yes') {
+            touch($file);
+        } else {
+            if (is_file($file)) {
+                unlink($file);
+            }
+        }
+
+        security::logEvent('config_mutation', array(
+            'action' => 'moh_put',
+            'category' => $rel === '' ? 'default' : $rel
+        ));
     }
 
     public function post($f3,$from_child) {
@@ -141,12 +137,9 @@ class musiconhold extends rest {
 
         $loc = $f3->get('REALM');
 
-        $input = $f3->get('POST');
-
         $files = $f3->get('FILES');
 
-        // post is special as it will accept a file to be uploaded for existing category.. for new categories no files are uploaded firsthand
-        if(count($files)>0) {
+        if(is_array($files) && count($files)>0) {
 
             $recid = $this->handleUpload($f3);
 
@@ -165,44 +158,45 @@ class musiconhold extends rest {
                 $errors[]=array('status'=>'422','source'=>'category','detail'=>'Required field missing');
             }
 
-            $category = $input['category'];
-            $category = mb_ereg_replace("([^\w\s\d\-_~,;\[\]\(\).])", '', $category);
-            $category = mb_ereg_replace("([\.]{2,})", '', $category);
-            $category = preg_replace("/ /","_",$category);
-
-            if($category=='default') { $category=''; } else { $category=$category."/"; }
-
-            $dir = '/var/lib/asterisk/moh/'.$category;
-            $dir = substr($dir,0,-1);
-            if(file_exists($dir)) {
-                $errors[]=array('status'=>'409','detail'=>"Directory $dir already exists");
+            $rel = $this->categoryRelativeDir($input['category']);
+            if ($rel === false || $rel === '') {
+                $errors[]=array('status'=>'422','source'=>'category','detail'=>'Invalid category');
             }
 
             if(count($errors)>0) {
-                $this->dieWithErrors();
+                $this->dieWithErrors($errors);
             }
 
-            $ret = mkdir($dir);
+            $dir = security::resolveUnderBase(self::MOH_BASE, $rel);
+            // resolveUnderBase may fail for non-existent dirs; build safely under base.
+            $baseReal = realpath(self::MOH_BASE);
+            if ($baseReal === false) {
+                $errors[]=array('status'=>'503','detail'=>'Music-on-hold base directory unavailable');
+                $this->dieWithErrors($errors);
+            }
+            $dir = $baseReal . '/' . $rel;
+            if(file_exists($dir)) {
+                $errors[]=array('status'=>'409','detail'=>'Directory already exists');
+                $this->dieWithErrors($errors);
+            }
+
+            $ret = mkdir($dir, 0750, false);
 
             if(!$ret) {
-                $errors[]=array('status'=>'405','source'=>$file_to_delete,'detail'=>'Could not create directory '+$dir);
+                $errors[]=array('status'=>'405','detail'=>'Could not create directory');
                 $this->dieWithErrors($errors);
             }
    
-            $file = '/var/lib/asterisk/moh/'.$category.'.random';
+            $file = $dir . '/.random';
 
-            if($input['random']=='yes') {
+            if(isset($input['random']) && $input['random']=='yes') {
                 touch($file);
-            } else {
-                if(is_file($file)) {
-                    unlink($file);
-                }
             }
 
+            security::logEvent('config_mutation', array('action' => 'moh_create', 'category' => $rel));
             $this->applyChanges($input);
 
-            // 201 CREATED
-            header("Location: $loc/$category", true, 201);
+            header("Location: $loc/$rel", true, 201);
             die();
 
         }
@@ -211,54 +205,103 @@ class musiconhold extends rest {
     }
 
     private function handleUpload($f3) {
-        // audio recording upload from web control
         $errors = array();
-        $db     = $f3->get('DB');
         $input  = $f3->get('POST');
         $FILES  = $f3->get('FILES');
 
-        $data = json_decode($input['data'],1);
+        $data = array();
+        if (isset($input['data'])) {
+            $decoded = json_decode($input['data'], true);
+            if (is_array($decoded)) {
+                $data = $decoded;
+            }
+        }
 
         if(!isset($data['category'])) {
             $errors[]=array('status'=>'422','source'=>'category','detail'=>'Missing required field');
             $this->dieWithErrors($errors);
         }
 
-        $category = $data['category'];
-        if($category=='default') { $category=''; } else { $category=$category."/"; }
-
-        if(isset($FILES['file'])) {
-            if($FILES['error']==0) {
-
-                $input          = $FILES['file']['tmp_name'];
-                $actualfilename = $FILES['file']['name'];
-                $ext            = pathinfo($actualfilename, PATHINFO_EXTENSION);
-                $basefname      = pathinfo($actualfilename, PATHINFO_FILENAME);
-                $fname          = isset($post['filename'])?$post['filename']:$FILES['file']['name'];
-
-                // only allow letters/digits and dot on filenames
-                $fname = preg_replace("/[^a-zA-Z0-9\.]+/", "", $fname);
-                $basefname = preg_replace("/[^a-zA-Z0-9\.]+/", "", $basefname);
-
-                $output = "/var/lib/asterisk/moh/".$category.$fname;
-
-                if($ext<>'wav') {
-                    $errors[]=array('status'=>'422','detail'=>'Only wav files supported');
-                    $this->dieWithErrors($errors);
-                }
-
-                if(move_uploaded_file($input, $output)) {;
-                    $convertido = preg_replace("/\.wav/","-downsample.wav",$output);
-                    exec("sox $output -c 1 -r 8000 -b 16 $convertido",$salida,$exitcode);
-                    unlink($output);
-                    copy($convertido, $output);
-                    unlink($convertido);
-                    return $data['category'];
-                } 
-                return '';
-            }
+        $rel = $this->categoryRelativeDir($data['category']);
+        if ($rel === false) {
+            $errors[]=array('status'=>'422','source'=>'category','detail'=>'Invalid category');
+            $this->dieWithErrors($errors);
         }
 
+        $maxUpload = intval($f3->get('MAX_UPLOAD_SIZE'));
+        if(!isset($FILES['file']) || !is_array($FILES['file'])) {
+            $errors[]=array('status'=>'422','detail'=>'Missing upload file');
+            $this->dieWithErrors($errors);
+        }
+
+        if(!isset($FILES['file']['error']) || $FILES['file']['error'] !== UPLOAD_ERR_OK) {
+            $errors[]=array('status'=>'422','detail'=>'Upload failed');
+            $this->dieWithErrors($errors);
+        }
+
+        if (isset($FILES['file']['size']) && intval($FILES['file']['size']) > $maxUpload) {
+            $errors[]=array('status'=>'413','detail'=>'Uploaded file exceeds size limit');
+            $this->dieWithErrors($errors);
+        }
+
+        $tmp = $FILES['file']['tmp_name'];
+        $actualfilename = $FILES['file']['name'];
+        $ext = strtolower(pathinfo($actualfilename, PATHINFO_EXTENSION));
+        $fname = isset($input['filename']) ? $input['filename'] : $FILES['file']['name'];
+        $fname = security::safeFilename($fname);
+        if ($fname === '' || $ext !== 'wav' || !preg_match('/\.wav$/i', $fname)) {
+            $errors[]=array('status'=>'422','detail'=>'Only wav files with safe names are supported');
+            $this->dieWithErrors($errors);
+        }
+
+        $relative = ($rel === '') ? $fname : $rel . '/' . $fname;
+        $baseReal = realpath(self::MOH_BASE);
+        if ($baseReal === false) {
+            $errors[]=array('status'=>'503','detail'=>'Music-on-hold base directory unavailable');
+            $this->dieWithErrors($errors);
+        }
+        if ($rel !== '') {
+            $catDir = $baseReal . '/' . $rel;
+            if (!is_dir($catDir)) {
+                $errors[]=array('status'=>'404','detail'=>'Category directory not found');
+                $this->dieWithErrors($errors);
+            }
+            $catReal = realpath($catDir);
+            if ($catReal === false || strpos($catReal, $baseReal) !== 0) {
+                $errors[]=array('status'=>'422','detail'=>'Invalid category path');
+                $this->dieWithErrors($errors);
+            }
+            $output = $catReal . '/' . $fname;
+        } else {
+            $output = $baseReal . '/' . $fname;
+        }
+
+        $resolved = security::resolveUnderBase(self::MOH_BASE, $relative);
+        if ($resolved === false) {
+            $errors[]=array('status'=>'422','detail'=>'Invalid destination path');
+            $this->dieWithErrors($errors);
+        }
+        $output = $resolved;
+
+        if(move_uploaded_file($tmp, $output)) {
+            $convertido = preg_replace('/\.wav$/i', '-downsample.wav', $output);
+            if (!security::runSoxConvert($output, $convertido)) {
+                @unlink($output);
+                @unlink($convertido);
+                $errors[]=array('status'=>'500','detail'=>'Audio conversion failed');
+                $this->dieWithErrors($errors);
+            }
+            unlink($output);
+            copy($convertido, $output);
+            unlink($convertido);
+            @chmod($output, 0640);
+            security::logEvent('config_mutation', array(
+                'action' => 'moh_upload',
+                'category' => $rel === '' ? 'default' : $rel
+            ));
+            return ($rel === '') ? 'default' : $rel;
+        }
+        return '';
     }
 
     function delete($f3,$from_child) {
@@ -272,53 +315,64 @@ class musiconhold extends rest {
         $id = $f3->get('PARAMS.id');
 
         if(preg_match("/^file\^/",$id)) {
-           // format for removing an individual wav file from disk is file ^ category ^ index
            list ($nada,$category,$id_to_delete) = preg_split("/\^/",$id);
-
-           if($category=='default') { $dircategory=''; } else { $dircategory=$category."/"; }
+           $rel = $this->categoryRelativeDir($category);
+           if ($rel === false) {
+               $errors[]=array('status'=>'422','detail'=>'Invalid category');
+               $this->dieWithErrors($errors);
+           }
         
            $rows = $this->get_music();
            foreach($rows as $idx=>$data) {
-                if($data['category']==$category) {
-                    $file_to_delete = '/var/lib/asterisk/moh/'.$dircategory.$data['files'][$id_to_delete];
-                    if(is_file($file_to_delete)) {
+                if($data['category']==($rel === '' ? 'default' : $rel) || $data['category']==$category) {
+                    if (!isset($data['files'][$id_to_delete])) {
+                        continue;
+                    }
+                    $safeName = security::safeFilename($data['files'][$id_to_delete]);
+                    if ($safeName === '') {
+                        continue;
+                    }
+                    $relative = ($rel === '') ? $safeName : $rel . '/' . $safeName;
+                    $file_to_delete = security::resolveUnderBase(self::MOH_BASE, $relative);
+                    if($file_to_delete !== false && is_file($file_to_delete)) {
                         $ret = unlink($file_to_delete);
                         if(!$ret) {
-                            $errors[]=array('status'=>'405','source'=>$file_to_delete,'detail'=>'Could not remove file');
+                            $errors[]=array('status'=>'405','detail'=>'Could not remove file');
                             $this->dieWithErrors($errors);
-                        } 
+                        }
+                        security::logEvent('config_mutation', array('action' => 'moh_delete_file'));
                     }
                 }
             }
         } else {
             $allids = explode(",",$f3->get('PARAMS.id'));
             foreach($allids as $category) {
-                $category = mb_ereg_replace("([^\w\s\d\-_~,;\[\]\(\).])", '', $category);
-                $category = mb_ereg_replace("([\.]{2,})", '', $category);
-                $category = preg_replace("/ /","_",$category);
-                if($category=='default') {
+                $rel = $this->categoryRelativeDir($category);
+                if ($rel === false || $rel === '') {
                     $errors[]=array('status'=>'422','detail'=>'Removal of default MOH category is forbidden');
                     $this->dieWithErrors($errors);
                 }
-                $randomfile = '/var/lib/asterisk/moh/'.$category.'/.random';
+                $dir_to_delete = security::resolveUnderBase(self::MOH_BASE, $rel);
+                if ($dir_to_delete === false || !is_dir($dir_to_delete)) {
+                    $errors[]=array('status'=>'404','detail'=>'Category not found');
+                    $this->dieWithErrors($errors);
+                }
+                $randomfile = $dir_to_delete.'/.random';
                 if(is_file($randomfile)) {
                     unlink($randomfile);
                 }
-                $dir_to_delete = '/var/lib/asterisk/moh/'.$category;
                 $ret = rmdir($dir_to_delete);
                 if(!$ret) {
-                    $errors[]=array('status'=>'405','source'=>$dir_to_delete,'detail'=>'Could not remove directory');
+                    $errors[]=array('status'=>'405','detail'=>'Could not remove directory');
                     $this->dieWithErrors($errors);
                 }
             }
 
-            $this->applyChanges($input);
+            security::logEvent('config_mutation', array('action' => 'moh_delete_category'));
+            $this->applyChanges(array());
 
         }
 
     }
 
-
 }
-
-

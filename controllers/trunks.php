@@ -1,7 +1,5 @@
 <?php
 
-// completely customized by mesbah
-
 class trunks extends rest {
     protected $table      = "trunks";
     protected $id_field   = 'trunkid';
@@ -161,7 +159,10 @@ class trunks extends rest {
                 $peer = array();
                 $user = array();
                 $register = '';
-                $query = "SELECT * FROM ".$tech." WHERE id LIKE ?";
+                if (!in_array($tech, $this->peer_technologies, true)) {
+                    continue;
+                }
+                $query = "SELECT * FROM `".$tech."` WHERE id LIKE ?";
                 $detrows = $this->db->exec($query, array('tr%-'.$trunkid));
                 if(!is_array($detrows)) { $detrows = array(); }
                 foreach($detrows as $row) {
@@ -692,9 +693,9 @@ class trunks extends rest {
     private function delete_tech_details($db, $trunkid, $tech) {
         $tech = strtolower((string)$tech);
         if(in_array($tech, $this->peer_technologies, true)) {
-            $db->exec("DELETE FROM ".$tech." WHERE id = ?",array("tr-user-$trunkid"));
-            $db->exec("DELETE FROM ".$tech." WHERE id = ?",array("tr-peer-$trunkid"));
-            $db->exec("DELETE FROM ".$tech." WHERE id = ?",array("tr-reg-$trunkid"));
+            $db->exec("DELETE FROM `".$tech."` WHERE id = ?",array("tr-user-$trunkid"));
+            $db->exec("DELETE FROM `".$tech."` WHERE id = ?",array("tr-peer-$trunkid"));
+            $db->exec("DELETE FROM `".$tech."` WHERE id = ?",array("tr-reg-$trunkid"));
             return;
         }
         if($tech === 'pjsip') {
@@ -863,12 +864,12 @@ class trunks extends rest {
         if(array_key_exists('user', $input)) {
             $tid = "tr-user-".intval($trunkid);
             $pid = $input['channel_name'];
-            $db->exec("DELETE FROM ".$tech." WHERE id=?",array($tid));
+            $db->exec("DELETE FROM `".$tech."` WHERE id=?",array($tid));
             if(is_array($input['user'])) {
-                $db->exec("INSERT INTO ".$tech." (id,keyword,data) VALUES (?,?,?)",array($tid,'account',$pid));
+                $db->exec("INSERT INTO `".$tech."` (id,keyword,data) VALUES (?,?,?)",array($tid,'account',$pid));
                 foreach($input['user'] as $key=>$val) {
                     if($key=='account') continue;
-                    $query = "INSERT INTO ".$tech." (id,keyword,data) VALUES (?,?,?)";
+                    $query = "INSERT INTO `".$tech."` (id,keyword,data) VALUES (?,?,?)";
                     $db->exec($query,array($tid,$key,$val));
                 }
             }
@@ -877,12 +878,12 @@ class trunks extends rest {
         if(array_key_exists('peer', $input)) {
             $tid = "tr-peer-".intval($trunkid);
             $pid = $input['channel_name'];
-            $db->exec("DELETE FROM ".$tech." WHERE id=?",array($tid));
+            $db->exec("DELETE FROM `".$tech."` WHERE id=?",array($tid));
             if(is_array($input['peer'])) {
-                $db->exec("INSERT INTO ".$tech." (id,keyword,data) VALUES (?,?,?)",array($tid,'account',$pid));
+                $db->exec("INSERT INTO `".$tech."` (id,keyword,data) VALUES (?,?,?)",array($tid,'account',$pid));
                 foreach($input['peer'] as $key=>$val) {
                     if($key=='account') continue;
-                    $query = "INSERT INTO ".$tech." (id,keyword,data) VALUES (?,?,?)";
+                    $query = "INSERT INTO `".$tech."` (id,keyword,data) VALUES (?,?,?)";
                     $db->exec($query,array($tid,$key,$val));
                 }
             }
@@ -890,9 +891,9 @@ class trunks extends rest {
 
         if(array_key_exists('register', $input)) {
             $tid = "tr-reg-".intval($trunkid);
-            $db->exec("DELETE FROM ".$tech." WHERE id=?",array($tid));
+            $db->exec("DELETE FROM `".$tech."` WHERE id=?",array($tid));
             if($input['register']<>'') {
-                $db->exec("INSERT INTO ".$tech." (id,keyword,data) VALUES (?,?,?)",array($tid,'register',$input['register']));
+                $db->exec("INSERT INTO `".$tech."` (id,keyword,data) VALUES (?,?,?)",array($tid,'register',$input['register']));
             }
         }
 

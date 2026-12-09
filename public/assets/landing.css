@@ -1,0 +1,80 @@
+:root {
+  --bg0: #0b1220;
+  --bg1: #121c2f;
+  --ink: #e8eef8;
+  --muted: #9aa8bd;
+  --accent: #3d8bfd;
+  --line: rgba(232, 238, 248, 0.12);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  min-height: 100%;
+}
+
+body {
+  font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  color: var(--ink);
+  background:
+    radial-gradient(1200px 600px at 10% -10%, rgba(61, 139, 253, 0.28), transparent 55%),
+    radial-gradient(900px 500px at 90% 0%, rgba(72, 201, 176, 0.16), transparent 50%),
+    linear-gradient(160deg, var(--bg0), var(--bg1));
+}
+
+.shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 2.5rem 1.25rem 1.5rem;
+}
+
+.panel {
+  width: min(640px, 100%);
+  margin: 0 auto;
+  padding: 2.25rem 2rem;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: rgba(8, 14, 26, 0.55);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
+}
+
+.brand {
+  margin: 0;
+  font-size: clamp(1.85rem, 4.5vw, 2.6rem);
+  line-height: 1.1;
+  letter-spacing: 0.04em;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.lead {
+  margin: 0.85rem 0 0;
+  color: var(--accent);
+  font-size: 1.05rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.note {
+  margin: 0.65rem 0 0;
+  color: var(--muted);
+  font-size: 0.98rem;
+}
+
+footer {
+  width: min(640px, 100%);
+  margin: 1.25rem auto 0;
+  text-align: center;
+}
+
+footer p {
+  margin: 0;
+  color: #8090a8;
+  font-size: 0.9rem;
+}

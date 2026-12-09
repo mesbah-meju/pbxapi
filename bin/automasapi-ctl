@@ -1,0 +1,214 @@
+#!/usr/bin/env bash
+# Automas API management utility
+# Usage: automasapi-ctl <version|status|health|update|rollback> [options]
+set -euo pipefail
+
+APP_ROOT="/opt/automasapi"
+PUBLIC_ROOT="/var/www/html/automasapi"
+CONFIG_ROOT="/etc/automasapi"
+STATE_DIR="/var/lib/automasapi/install-state"
+BACKUP_ROOT="/var/lib/automasapi/backups"
+LOG_ROOT="/var/log/automasapi"
+APACHE_CONF="/etc/httpd/conf.d/automasapi.conf"
+
+die() { echo "ERROR: $*" >&2; exit 1; }
+
+usage() {
+  cat <<'EOF'
+Automas API control utility
+Automas Technologies
+
+Usage: automasapi-ctl <command> [options]
+
+Commands:
+  version              Show installed package version
+  status               Show install / activation footprint
+  health               Read-only health checks
+  update               Run package update.sh from a release tree
+                       (or: automasapi-ctl update --package /path/to/extracted)
+  rollback             List or restore backups
+                       automasapi-ctl rollback --list
+                       automasapi-ctl rollback --latest --confirm
+                       automasapi-ctl rollback --backup PATH --confirm
+
+Installed path preference:
+  /usr/local/sbin/automasapi-ctl
+EOF
+}
+
+cmd_version() {
+  local ver="unknown"
+  if [[ -f "${APP_ROOT}/VERSION" ]]; then
+    ver="$(tr -d '[:space:]' <"${APP_ROOT}/VERSION")"
+  fi
+  echo "Automas API ${ver}"
+  if [[ -f "${APP_ROOT}/manifest.json" ]]; then
+    php -r '$m=json_decode(@file_get_contents($argv[1]),true); if(is_array($m)){ echo "product: ".($m["product"]??"")."\n"; echo "vendor: ".($m["vendor"]??"")."\n"; }' \
+      "${APP_ROOT}/manifest.json" 2>/dev/null || true
+  fi
+}
+
+cmd_status() {
+  echo "== Automas API status =="
+  local ver="not installed"
+  [[ -f "${APP_ROOT}/VERSION" ]] && ver="$(tr -d '[:space:]' <"${APP_ROOT}/VERSION")"
+  echo "version:     ${ver}"
+  echo "app_root:    ${APP_ROOT} $([[ -d $APP_ROOT ]] && echo OK || echo MISSING)"
+  echo "public_root: ${PUBLIC_ROOT} $([[ -d $PUBLIC_ROOT ]] && echo OK || echo MISSING)"
+  echo "config:      ${CONFIG_ROOT}/automasapi.conf $([[ -f ${CONFIG_ROOT}/automasapi.conf ]] && echo OK || echo MISSING)"
+  echo "apache_conf: ${APACHE_CONF} $([[ -f $APACHE_CONF ]] && echo OK || echo MISSING)"
+  if [[ -f "${STATE_DIR}/steps/activated" ]]; then
+    echo "activation:  approved+activated"
+  elif [[ -f "${STATE_DIR}/activation.approved" ]]; then
+    echo "activation:  approved (not yet activated)"
+  else
+    echo "activation:  not approved"
+  fi
+  if [[ -f "${STATE_DIR}/last_update_backup" ]]; then
+    echo "last_update_backup: $(tr -d '[:space:]' <"${STATE_DIR}/last_update_backup")"
+  fi
+}
+
+cmd_health() {
+  local fail=0
+  echo "== Automas API health (read-only) =="
+
+  check_file() {
+    local label="$1" path="$2"
+    if [[ -f "$path" ]]; then
+      echo "PASS  ${label}: ${path}"
+    else
+      echo "FAIL  ${label}: missing ${path}"
+      fail=1
+    fi
+  }
+
+  check_file "bootstrap" "${APP_ROOT}/bootstrap.php"
+  check_file "manifest" "${APP_ROOT}/manifest.json"
+  check_file "version" "${APP_ROOT}/VERSION"
+  check_file "public_index" "${PUBLIC_ROOT}/index.php"
+  check_file "landing" "${PUBLIC_ROOT}/index.html"
+  check_file "config" "${CONFIG_ROOT}/automasapi.conf"
+  check_file "issabel_conf" "/etc/issabel.conf"
+
+  if [[ -f "${CONFIG_ROOT}/automasapi.conf" ]]; then
+    if grep -q 'CHANGE_ME' "${CONFIG_ROOT}/automasapi.conf"; then
+      echo "WARN  config still contains CHANGE_ME placeholders"
+    else
+      echo "PASS  config placeholders cleared"
+    fi
+    if grep -Eq '^automasapi_allowed_ips=.+' "${CONFIG_ROOT}/automasapi.conf"; then
+      echo "PASS  trusted IP allowlist configured"
+    else
+      echo "WARN  automasapi_allowed_ips empty (no IP filter)"
+    fi
+  fi
+
+  if command -v php >/dev/null 2>&1; then
+    if php -r 'exit(version_compare(PHP_VERSION, "7.4.0", ">=") ? 0 : 1);'; then
+      echo "PASS  PHP $(php -r 'echo PHP_VERSION;')"
+    else
+      echo "FAIL  PHP 7.4+ required"
+      fail=1
+    fi
+    php -l "${APP_ROOT}/bootstrap.php" >/dev/null 2>&1 \
+      && echo "PASS  bootstrap.php syntax" \
+      || { echo "FAIL  bootstrap.php syntax"; fail=1; }
+  else
+    echo "FAIL  php missing"
+    fail=1
+  fi
+
+  if [[ -f /etc/issabel.conf ]] && grep -Eq '^amiadminpwd=.+' /etc/issabel.conf; then
+    echo "PASS  Issabel amiadminpwd present"
+  else
+    echo "FAIL  Issabel amiadminpwd missing"
+    fail=1
+  fi
+
+  if [[ -f "$APACHE_CONF" ]]; then
+    echo "PASS  Apache Automas API conf present"
+  else
+    echo "WARN  Apache conf missing (${APACHE_CONF})"
+  fi
+
+  if command -v apachectl >/dev/null 2>&1; then
+    if apachectl configtest >/dev/null 2>&1; then
+      echo "PASS  apachectl configtest"
+    else
+      echo "FAIL  apachectl configtest"
+      fail=1
+    fi
+  fi
+
+  if [[ -d "$BACKUP_ROOT" ]]; then
+    echo "INFO  backups: ${BACKUP_ROOT}"
+  else
+    echo "WARN  backup root missing"
+  fi
+
+  if [[ "$fail" -eq 0 ]]; then
+    echo "PASS: health"
+    return 0
+  fi
+  echo "FAIL: health"
+  return 1
+}
+
+cmd_update() {
+  local pkg=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --package) pkg="${2:-}"; shift 2 ;;
+      -h|--help)
+        echo "Usage: automasapi-ctl update [--package /path/to/extracted-release]"
+        return 0
+        ;;
+      *) die "unknown update option: $1" ;;
+    esac
+  done
+  [[ "$(id -u)" -eq 0 ]] || die "update must run as root"
+
+  if [[ -z "$pkg" ]]; then
+    # Prefer package beside this ctl when running from an extracted release tree
+    if [[ -f "$(dirname "$0")/../update.sh" && -f "$(dirname "$0")/../bootstrap.php" ]]; then
+      pkg="$(cd "$(dirname "$0")/.." && pwd)"
+    else
+      die "Provide --package /path/to/extracted automasapi-v* tree (must contain update.sh and application sources)"
+    fi
+  fi
+  [[ -f "${pkg}/update.sh" ]] || die "update.sh not found in ${pkg}"
+  [[ -f "${pkg}/bootstrap.php" ]] || die "bootstrap.php not found in ${pkg} — refuse incomplete package"
+  exec bash "${pkg}/update.sh"
+}
+
+cmd_rollback() {
+  local script=""
+  if [[ -f /usr/local/share/automasapi/rollback.sh ]]; then
+    script=/usr/local/share/automasapi/rollback.sh
+  elif [[ -f "${APP_ROOT}/rollback.sh" ]]; then
+    script="${APP_ROOT}/rollback.sh"
+  elif [[ -f "$(dirname "$0")/../rollback.sh" ]]; then
+    script="$(cd "$(dirname "$0")/.." && pwd)/rollback.sh"
+  else
+    die "rollback.sh not found; run from a release package or install share copy"
+  fi
+  [[ "$(id -u)" -eq 0 ]] || die "rollback must run as root"
+  exec bash "$script" "$@"
+}
+
+main() {
+  local cmd="${1:-}"
+  shift || true
+  case "$cmd" in
+    version) cmd_version "$@" ;;
+    status) cmd_status "$@" ;;
+    health) cmd_health "$@" ;;
+    update) cmd_update "$@" ;;
+    rollback) cmd_rollback "$@" ;;
+    -h|--help|help|"") usage ;;
+    *) die "Unknown command: $cmd (see automasapi-ctl --help)" ;;
+  esac
+}
+
+main "$@"

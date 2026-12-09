@@ -1,0 +1,138 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    name: Build and publish Automas API package
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "7.4"
+          coverage: none
+
+      - name: Resolve version from tag
+        id: ver
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VER="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "$VER" > VERSION
+
+      - name: Validate manifest
+        run: bash scripts/validate-manifest.sh
+
+      - name: Build release archive
+        run: bash scripts/build-release.sh --version "${{ steps.ver.outputs.version }}"
+
+      - name: Detect GPG signing secret
+        id: gpg
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.AUTOMASAPI_GPG_PRIVATE_KEY }}
+        run: |
+          if [[ -n "${GPG_PRIVATE_KEY}" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "GPG private key secret not set — publishing unsigned (checksum still required)"
+          fi
+
+      - name: Import GPG key
+        if: steps.gpg.outputs.enabled == 'true'
+        env:
+          AUTOMASAPI_GPG_PRIVATE_KEY: ${{ secrets.AUTOMASAPI_GPG_PRIVATE_KEY }}
+          AUTOMASAPI_GPG_PASSPHRASE: ${{ secrets.AUTOMASAPI_GPG_PASSPHRASE }}
+          AUTOMASAPI_GPG_KEY_ID: ${{ secrets.AUTOMASAPI_GPG_KEY_ID }}
+        run: |
+          set -euo pipefail
+          echo "$AUTOMASAPI_GPG_PRIVATE_KEY" | gpg --batch --import
+          if [[ -n "${AUTOMASAPI_GPG_PASSPHRASE:-}" ]]; then
+            PASS_FILE="$(mktemp)"
+            printf '%s' "$AUTOMASAPI_GPG_PASSPHRASE" >"$PASS_FILE"
+            chmod 600 "$PASS_FILE"
+            echo "AUTOMASAPI_GPG_PASSPHRASE_FILE=${PASS_FILE}" >> "$GITHUB_ENV"
+          fi
+          if [[ -n "${AUTOMASAPI_GPG_KEY_ID:-}" ]]; then
+            echo "AUTOMASAPI_GPG_KEY_ID=${AUTOMASAPI_GPG_KEY_ID}" >> "$GITHUB_ENV"
+          fi
+
+      - name: Sign release
+        if: steps.gpg.outputs.enabled == 'true'
+        run: bash scripts/sign-release.sh "dist/automasapi-v${{ steps.ver.outputs.version }}.tar.gz"
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: automasapi-v${{ steps.ver.outputs.version }}
+          path: |
+            dist/automasapi-v${{ steps.ver.outputs.version }}.tar.gz
+            dist/automasapi-v${{ steps.ver.outputs.version }}.tar.gz.sha256
+            dist/automasapi-v${{ steps.ver.outputs.version }}.tar.gz.asc
+            dist/automasapi-v${{ steps.ver.outputs.version }}-INSTALL.txt
+            dist/automasapi-v${{ steps.ver.outputs.version }}-RELEASE_INFO.txt
+          if-no-files-found: warn
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.ver.outputs.tag }}"
+          VER="${{ steps.ver.outputs.version }}"
+          NOTES="$(mktemp)"
+          {
+            echo "## Automas API ${VER}"
+            echo
+            echo "Automas Technologies — package for Issabel 5."
+            echo
+            if [[ -f "dist/automasapi-v${VER}-RELEASE_INFO.txt" ]]; then
+              echo '```'
+              cat "dist/automasapi-v${VER}-RELEASE_INFO.txt"
+              echo '```'
+            fi
+            echo
+            echo "### Verify"
+            echo
+            echo '```bash'
+            echo "bash verify-release.sh automasapi-v${VER}.tar.gz"
+            echo '```'
+            echo
+            echo "### Install"
+            echo
+            echo '```bash'
+            echo "tar -xzf automasapi-v${VER}.tar.gz"
+            echo "cd automasapi-v${VER}"
+            echo "sudo bash install.sh"
+            echo '```'
+            echo
+            echo "### Update"
+            echo
+            echo '```bash'
+            echo "sudo bash update.sh"
+            echo '```'
+          } >"$NOTES"
+
+          ASSETS=(
+            "dist/automasapi-v${VER}.tar.gz"
+            "dist/automasapi-v${VER}.tar.gz.sha256"
+            "dist/automasapi-v${VER}-INSTALL.txt"
+            "dist/automasapi-v${VER}-RELEASE_INFO.txt"
+          )
+          [[ -f "dist/automasapi-v${VER}.tar.gz.asc" ]] && ASSETS+=("dist/automasapi-v${VER}.tar.gz.asc")
+
+          gh release create "$TAG" "${ASSETS[@]}" \
+            --title "Automas API ${VER}" \
+            --notes-file "$NOTES" \
+            --verify-tag

@@ -1,7 +1,5 @@
 <?php
 
-// completely customized by mesbah
-
 class ringgroups extends rest {
 
     protected $table           = "ringgroups";

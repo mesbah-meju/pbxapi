@@ -1,7 +1,5 @@
 <?php
 
-// completely customized by mesbah
-
 class rest {
 
     protected $db;
@@ -32,6 +30,18 @@ class rest {
 
     protected $module_installed      = true;
 
+    /**
+     * Explicit human-readable fields permitted for write (mass-assignment guard).
+     * Empty array = derive from field_map values + extension/name/defaults/required.
+     */
+    protected $writable_fields = array();
+
+    /**
+     * When true and REDACT_SECRETS_DEFAULT is enabled, GET responses redact secrets
+     * unless include_secrets=1 is requested with the secrets permission.
+     */
+    protected $redact_secrets_in_responses = true;
+
     protected $http_errors = array(
         '400'=>'400 Bad Request',
         '404'=>'404 Not Found',
@@ -49,8 +59,7 @@ class rest {
         $errors = array();
         $this->db = $f3->get('DB');
 
-        // Use always CORS header, no matter the outcome
-        $f3->set('CORS.origin','*');
+        security::applyCors($f3);
 
         // If not authorized it will die out with 403 Forbidden
         $localauth = new authorize();
@@ -102,9 +111,14 @@ class rest {
 
         if($ami_connect==1) {
             if(!$f3->exists('AMI')) {
+                $mgruser = $f3->get('MGRUSER');
                 $mgrpass = $f3->get('MGRPASS');
+                if ($mgruser === null || $mgruser === '' || $mgrpass === null || $mgrpass === '') {
+                    $errors[] = array('status'=>'503','detail'=>'AMI credentials are not configured');
+                    $this->dieWithErrors($errors);
+                }
                 $ami = new asteriskmanager();
-                $res = $ami->connect("localhost","admin",$mgrpass,'off',$errors);
+                $res = $ami->connect('localhost', $mgruser, $mgrpass, 'off', $errors);
                 if(!$res) {
                     $this->dieWithErrors($errors);
                 }
@@ -112,6 +126,49 @@ class rest {
             }
         }
 
+    }
+
+    /**
+     * Human-readable field names allowed for POST/PUT mass assignment.
+     */
+    protected function getWritableHumanFields() {
+        if (is_array($this->writable_fields) && count($this->writable_fields) > 0) {
+            return array_values(array_unique($this->writable_fields));
+        }
+        // No explicit map: rely on SQL mapper column filter only (still blocks unknown DB columns).
+        if (count($this->field_map) === 0
+            && count($this->defaults) === 0
+            && !isset($this->required_fields)) {
+            return null;
+        }
+        $allowed = array_values($this->field_map);
+        if ($this->extension_field !== '') {
+            $allowed[] = 'extension';
+        }
+        if ($this->name_field !== '') {
+            $allowed[] = 'name';
+        }
+        foreach (array_keys($this->defaults) as $k) {
+            $allowed[] = $k;
+        }
+        if (isset($this->required_fields)) {
+            if (is_array($this->required_fields)) {
+                $allowed = array_merge($allowed, $this->required_fields);
+            } else {
+                $allowed = array_merge($allowed, preg_split('/,/', $this->required_fields));
+            }
+        }
+        $allowed[] = 'reload';
+        $allowed[] = 'id';
+        return array_values(array_unique($allowed));
+    }
+
+    protected function restrictWritableInput($input) {
+        $allowed = $this->getWritableHumanFields();
+        if ($allowed === null) {
+            return is_array($input) ? $input : array();
+        }
+        return security::filterWritableFields($input, $allowed);
     }
 
     /**
@@ -317,6 +374,7 @@ class rest {
 
         $input = $this->parseInputData($f3);
         $input = $this->flatten($input);
+        $input = $this->restrictWritableInput($input);
         $this->checkRequiredFields($input);
 
         // Get next extension number from proper table, filling gaps if any and only if extension was not specified
@@ -344,6 +402,19 @@ class rest {
             if(array_key_exists($key,$field_map_reverse)) {
                 unset($input[$key]);
                 $input[$field_map_reverse[$key]]=$val;
+            }
+        }
+
+        // Only copy columns that exist on the mapper (mass-assignment guard).
+        if (is_object($this->data)) {
+            $columns = array_fill_keys(array_keys($this->data->cast()), true);
+            foreach (array_keys($input) as $col) {
+                if ($col === 'reload') {
+                    continue;
+                }
+                if (!isset($columns[$col])) {
+                    unset($input[$col]);
+                }
             }
         }
 
@@ -437,6 +508,7 @@ class rest {
 
         $input = $this->parseInputData($f3);
         $input = $this->flatten($input);
+        $input = $this->restrictWritableInput($input);
         $input = $this->transformValues($f3,$input);
         $input = $this->validateValues($f3,$input);
 
@@ -445,6 +517,20 @@ class rest {
             if(array_key_exists($key,$field_map_reverse)) {
                 unset($input[$key]);
                 $input[$field_map_reverse[$key]]=$val;
+            }
+        }
+
+        if (is_object($this->data)) {
+            $columns = array_fill_keys(array_keys($this->data->cast()), true);
+            // Never allow primary key overwrite via mass assignment.
+            unset($columns[$this->id_field]);
+            foreach (array_keys($input) as $col) {
+                if ($col === 'reload') {
+                    continue;
+                }
+                if (!isset($columns[$col])) {
+                    unset($input[$col]);
+                }
             }
         }
 
@@ -806,8 +892,23 @@ class rest {
             }
         }
         if($reload==1) {
-            // do reload!
+            $f3 = \Base::instance();
+            if (!security::hasPermission($f3, security::PERM_RELOAD)
+                && !security::hasPermission($f3, security::PERM_WRITE)
+                && !security::hasPermission($f3, security::PERM_ADMIN)) {
+                security::logEvent('authorization_failure', array(
+                    'reason' => 'reload_denied',
+                    'resource' => get_class($this)
+                ));
+                return;
+            }
+            security::logEvent('config_mutation', array(
+                'action' => 'applychanges',
+                'resource' => get_class($this),
+                'user' => (string)$f3->get('AUTH_USER')
+            ));
             if(is_file("/usr/share/issabel/privileged/applychanges")) {
+                // Fixed helper argv only — no user input in the command line.
                 $sComando = '/usr/bin/issabel-helper applychanges';
                 $output = $ret = NULL;
                 exec($sComando, $output, $ret);
@@ -900,10 +1001,25 @@ class rest {
 
     protected function outputSuccess($data) {
         header('Content-Type: application/json;charset=utf-8');
+        $f3 = \Base::instance();
+        // Redact only when configured; wantsSecrets() is true by default for compatibility.
+        if ($this->redact_secrets_in_responses && is_array($data) && $f3->get('REDACT_SECRETS_DEFAULT')) {
+            $allow = security::wantsSecrets($f3);
+            $data = security::redactSecrets($data, $allow);
+        }
         $final=array();
         $final['status']  = 'success';
         $final['results'] = $data;
-        array_walk_recursive($final,function(&$item){$item=strval($item);});
+        array_walk_recursive($final,function(&$item){
+            if (is_bool($item) || is_null($item)) {
+                $item = $item ? '1' : '';
+                return;
+            }
+            if (!is_scalar($item)) {
+                return;
+            }
+            $item=strval($item);
+        });
         echo json_encode($final);
         die();
     }

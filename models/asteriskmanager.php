@@ -36,11 +36,11 @@ class asteriskmanager
 
     function __construct($config=NULL, $optconfig=array())
     {
-        // add default values to config for uninitialized values
+        // Defaults contain no credentials — callers must supply username/secret.
         if(!isset($this->config['asmanager']['server'])) $this->config['asmanager']['server'] = 'localhost';
         if(!isset($this->config['asmanager']['port'])) $this->config['asmanager']['port'] = 5038;
-        if(!isset($this->config['asmanager']['username'])) $this->config['asmanager']['username'] = 'admin';
-        if(!isset($this->config['asmanager']['secret'])) $this->config['asmanager']['secret'] = 'amp111';
+        if(!isset($this->config['asmanager']['username'])) $this->config['asmanager']['username'] = '';
+        if(!isset($this->config['asmanager']['secret'])) $this->config['asmanager']['secret'] = '';
     }
 
     function send_request($action, $parameters=array(), $wait_response=1) {
@@ -132,14 +132,7 @@ class asteriskmanager
                     $this->log('Unhandled response packet ('.$type.') from Manager: ' . print_r($parameters, true));
                     break;
             }
-        //} while($type != 'response' && $type != 'message' && !$timeout);
         } while(($return_on_event && ($type != 'event' && $type != 'response' && $type != 'message' && !$timeout)) || (!$return_on_event && ($type != 'response' && $type != 'message' && !$timeout)));
-        $this->log("returning from wait_response with with type: $type",10);
-        $this->log('$parmaters: '.print_r($parameters,true),10);
-        $this->log('$buffer: '.print_r($buffer,true),10);
-        if (isset($buff)) {
-            $this->log('$buff: '.print_r($buff,true),10);
-        }
         return $parameters;
     }
 
@@ -328,7 +321,6 @@ class asteriskmanager
         if($interface) $parameters['Interface'] = $interface;
         $ret = $this->send_request('QueueRemove', $parameters);
         return $ret;
-//        if($ret['Response']=='Success') { return true;  } else { return false; }
     }
 
     function DatabaseShow($family='') {
@@ -448,7 +440,6 @@ class asteriskmanager
     {
         $ret = false;
         $e = strtolower($parameters['Event']);
-        //$this->log("Got event.. $e");
 
         $handler = '';
         if(isset($this->event_handlers[$e])) $handler = $this->event_handlers[$e];
@@ -456,7 +447,6 @@ class asteriskmanager
 
         if(is_array($handler)) {
             if(method_exists($handler[0],$handler[1])) {
-               //$this->log("Execute handler ".$handler[1]);
                $ret = call_user_func($handler, $e, $parameters, $this->server, $this->port);
             }
         } else {

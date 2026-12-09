@@ -1,0 +1,43 @@
+# Build / release output
+/dist/
+*.tar.gz
+*.tar.gz.sha256
+*.tar.gz.asc
+*.tgz
+
+# Secrets and live configuration (never package)
+.env
+.env.*
+!.env.example
+**/automasapi.conf
+!config/automasapi.conf.example
+*.pem
+*.key
+*private*
+secring.*
+*.gpg-passphrase
+
+# Runtime / local debris
+*.log
+*.bak
+*.old
+*.orig
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# Backups and local state
+/backups/
+/var/
+*.sqlite
+*.sqlite-*
+
+# IDE / editor
+.idea/
+.vscode/
+*.code-workspace
+
+# PHP / composer local
+/vendor/
+composer.lock

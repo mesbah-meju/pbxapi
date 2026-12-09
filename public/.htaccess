@@ -1,0 +1,24 @@
+Options -Indexes
+DirectoryIndex index.html index.php
+
+<IfModule mod_authz_core.c>
+  <FilesMatch "(?i)\.(md|sql|bak|old|orig|save|swp|dist|example|inc|ini|conf|log|yml|yaml|json|lock|sh)$">
+    Require all denied
+  </FilesMatch>
+</IfModule>
+
+RewriteEngine On
+
+# Static landing for exact directory root (no path info).
+RewriteRule ^$ index.html [L]
+
+# Front controller for all API routes.
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteCond %{REQUEST_FILENAME} !-l
+RewriteRule .* index.php [L,QSA]
+
+# Never execute PHP except index.php in this public directory.
+RewriteCond %{REQUEST_FILENAME} -f
+RewriteCond %{REQUEST_URI} !/index\.php$
+RewriteRule \.php$ - [F,L]

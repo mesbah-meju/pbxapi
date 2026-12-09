@@ -1,0 +1,197 @@
+<?php
+
+/**
+ * Automas API application bootstrap (private tree: /opt/automasapi).
+ * Invoked by the public front controller under /var/www/html/automasapi.
+ */
+
+if (!defined('AUTOMASAPI_BOOTSTRAPPED')) {
+    define('AUTOMASAPI_BOOTSTRAPPED', 1);
+}
+
+$automasRoot = getenv('AUTOMASAPI_ROOT');
+if ($automasRoot === false || $automasRoot === '') {
+    // Production default, with package-local fallbacks for non-installed layouts.
+    $candidates = array(
+        '/opt/automasapi',
+        __DIR__,
+        dirname(__DIR__) . '/automasapi',
+    );
+    $automasRoot = '/opt/automasapi';
+    foreach ($candidates as $candidate) {
+        if (is_file($candidate . '/lib/base.php')) {
+            $automasRoot = $candidate;
+            break;
+        }
+    }
+}
+
+$automasRoot = rtrim($automasRoot, '/');
+if (!is_file($automasRoot . '/lib/base.php')) {
+    http_response_code(500);
+    header('Content-Type: application/json;charset=utf-8');
+    echo json_encode(array(
+        'status' => 'error',
+        'errors' => array(array('status' => '500', 'detail' => 'Automas API application root is not available'))
+    ));
+    exit;
+}
+
+$f3 = require $automasRoot . '/lib/base.php';
+$f3->set('AUTOLOAD', $automasRoot . '/models/; ' . $automasRoot . '/controllers/');
+$f3->set('DEBUG', 0);
+$f3->set('AUTOMASAPI_ROOT', $automasRoot);
+@ini_set('display_errors', '0');
+@ini_set('html_errors', '0');
+
+$conf = security::loadMergedConfig();
+if (empty($conf)) {
+    throw new RuntimeException('No Automas/Issabel configuration found under /etc/automasapi or /etc/issabel.conf');
+}
+
+security::bootstrap($f3, $conf);
+
+$options = array(
+    \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
+    \PDO::ATTR_PERSISTENT => true,
+    \PDO::MYSQL_ATTR_COMPRESS => true,
+);
+
+$dbHost = $f3->get('DB_HOST');
+$dbPort = $f3->get('DB_PORT');
+$dbName = $f3->get('DB_NAME');
+$dbUser = $f3->get('DB_USER');
+$dbPass = $f3->get('DB_PASS');
+$cdrDbName = $f3->get('CDR_DB_NAME');
+
+$f3->set('DB', new DB\SQL(
+    'mysql:host=' . $dbHost . ';port=' . $dbPort . ';dbname=' . $dbName,
+    $dbUser,
+    $dbPass,
+    $options
+));
+
+$cdrOptions = $options;
+$cdrOptions[\PDO::ATTR_TIMEOUT] = 5;
+$cdrOptions[\PDO::ATTR_EMULATE_PREPARES] = false;
+$f3->set('CDR_DB_FACTORY', function () use ($dbHost, $dbPort, $cdrDbName, $dbUser, $dbPass, $cdrOptions) {
+    return new \PDO(
+        'mysql:host=' . $dbHost . ';port=' . $dbPort . ';dbname=' . $cdrDbName,
+        $dbUser,
+        $dbPass,
+        $cdrOptions
+    );
+});
+
+// Maintenance DB user: ALTER on asteriskcdrdb.cdr only — never the normal API account.
+$maintUser = $f3->get('CDR_MAINT_DB_USER');
+$maintPass = $f3->get('CDR_MAINT_DB_PASS');
+if ($maintUser !== '' && $maintPass !== '') {
+    $f3->set('CDR_MAINT_DB_FACTORY', function () use ($dbHost, $dbPort, $cdrDbName, $maintUser, $maintPass, $cdrOptions) {
+        return new \PDO(
+            'mysql:host=' . $dbHost . ';port=' . $dbPort . ';dbname=' . $cdrDbName,
+            $maintUser,
+            $maintPass,
+            $cdrOptions
+        );
+    });
+} else {
+    $f3->clear('CDR_MAINT_DB_FACTORY');
+}
+
+// Explicit deny-by-default routes (approved Automas API endpoints)
+$f3->map('/authenticate', 'authenticate');
+$f3->map('/authenticate/@id', 'authenticate');
+$f3->route('POST /authenticate/renewtoken', 'authenticate->renew');
+
+$f3->route('GET /cdr/records', 'cdr->records');
+$f3->route('GET /cdr/latest', 'cdr->latest');
+$f3->route('GET /cdr/schema', 'cdr->schema');
+// Authenticated admin-only CDR repair (JSON). Not invoked by ordinary CDR reads.
+$f3->route('GET /cdr/db-repair/status', 'cdrrepair->status');
+$f3->route('POST /cdr/db-repair', 'cdrrepair->repair');
+$f3->map('/cdr', 'cdr');
+
+// JSON root for API clients; HTML landing is served by public/index.html via Apache.
+if ($f3->get('ENABLE_HELP')) {
+    $f3->route('GET /', 'help->display');
+} else {
+    $f3->route('GET /', function ($f3) {
+        // Browsers receive the static landing page; API clients receive JSON.
+        $accept = isset($_SERVER['HTTP_ACCEPT']) ? strtolower($_SERVER['HTTP_ACCEPT']) : '';
+        $publicLanding = '/var/www/html/automasapi/index.html';
+        if (strpos($accept, 'text/html') !== false
+            && strpos($accept, 'application/json') === false
+            && is_file($publicLanding)) {
+            header('Content-Type: text/html; charset=utf-8');
+            readfile($publicLanding);
+            die();
+        }
+        header('Content-Type: application/json;charset=utf-8');
+        echo json_encode(array(
+            'status' => 'success',
+            'results' => array(
+                'service' => 'automasapi',
+                'message' => 'Authorized access only'
+            )
+        ));
+    });
+}
+
+$enabledControllers = array(
+    'extensions',
+    'trunks',
+    'outboundroutes',
+    'inboundroutes',
+    'classofservice',
+    'classofserviceadmin',
+    'ringgroups',
+    'queues',
+    'manager',
+    'blacklist',
+    'callflow',
+    'timeconditions',
+    'timegroups',
+    'ivr',
+    'conferences',
+    'recordings',
+    'musiconhold',
+    'systemrecordings',
+    'parkinglots',
+    'paging',
+    'pinsets',
+    'featurecodes',
+    'languages',
+    'announcements',
+    'callback',
+    'cidlookup',
+    'customdestinations',
+    'customextensions',
+    'miscdestinations',
+    'miscapplications',
+    'mailboxes',
+    'vmblast',
+    'setcallerid',
+    'queuepriorities',
+    'recordingrules',
+    'dynamicroutes',
+    'dahdichanneldids',
+    'routecongestionmessages',
+    'modules',
+    'allextensions',
+    'alldestinations',
+    'bosssecretary',
+    'writequeuelog',
+    'dialplaninjection',
+    'disa',
+);
+
+foreach ($enabledControllers as $controller) {
+    $f3->map('/' . $controller, $controller);
+    $f3->map('/' . $controller . '/@id', $controller);
+    $f3->route('GET /' . $controller . '/search/@term', $controller . '->search');
+}
+
+$f3->route('GET /extensions/statuses', 'extensions->statuses');
+
+$f3->run();

@@ -315,8 +315,6 @@ class inboundroutes extends rest {
         $input = $this->transformValues($f3,$input);
         $input = $this->validateValues($f3,$input);
 
-        //  $this->check_required_fields($f3,$input);
-
         $route_id = $f3->get('PARAMS.id');
 
         if(isset($input['fax_detect'])) {

@@ -6,22 +6,6 @@
   +----------------------------------------------------------------------+
   | Copyright (c) 2018 Issabel Foundation                                |
   +----------------------------------------------------------------------+
-  | This program is free software: you can redistribute it and/or modify |
-  | it under the terms of the GNU General Public License as published by |
-  | the Free Software Foundation, either version 3 of the License, or    |
-  | (at your option) any later version.                                  |
-  |                                                                      |
-  | This program is distributed in the hope that it will be useful,      |
-  | but WITHOUT ANY WARRANTY; without even the implied warranty of       |
-  | MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the        |
-  | GNU General Public License for more details.                         |
-  |                                                                      |
-  | You should have received a copy of the GNU General Public License    |
-  | along with this program.  If not, see <http://www.gnu.org/licenses/> |
-  +----------------------------------------------------------------------+
-  | The Initial Developer of the Original Code is Issabel LLC            |
-  +----------------------------------------------------------------------+
-  $Id: asmanager.php, Tue 04 Sep 2018 09:50:03 AM EDT, nicolas@issabel.com
 */
 
 class asmanager {
@@ -30,23 +14,23 @@ class asmanager {
 
     function __construct($f3) {
 
-        // Use always CORS header, no matter the outcome
-        $f3->set('CORS.origin','*');
-        //header("Access-Control-Allow-Origin: *");
+        security::applyCors($f3);
 
-        // If not authorized it will die out with 403 Forbidden
         $localauth = new authorize();
         $localauth->authorized($f3);
 
-        $mgrpass    = $f3->get('MGRPASS');
+        security::requirePermission($f3, security::PERM_AMI);
+
+        $mgruser = $f3->get('MGRUSER');
+        $mgrpass = $f3->get('MGRPASS');
+        $errors = array();
         $this->ami  = new asteriskmanager();
-        $this->conn = $this->ami->connect("localhost","admin",$mgrpass,'off',$errors);
+        $this->conn = $this->ami->connect('localhost', $mgruser, $mgrpass, 'off', $errors);
         if(!$this->conn) {
-           header('Content-Type: application/json');
-           echo "{\"status\":\"error\",\"reason\":\"Could not connect to AMI\"}";
+           header('Content-Type: application/json;charset=utf-8');
+           echo json_encode(array('status'=>'error','reason'=>'Could not connect to AMI'));
            die();
         }
     }
 
 }
-

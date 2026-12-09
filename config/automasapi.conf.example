@@ -1,0 +1,56 @@
+# =============================================================================
+# Automas API (Automas Technologies) — /etc/automasapi/automasapi.conf
+# Replace CHANGE_ME values. Never store production credentials in the package.
+#
+# AMI: uses the existing Issabel AMI admin account from /etc/issabel.conf
+# (admin + amiadminpwd). Do not create a separate Automas AMI user.
+# =============================================================================
+
+# Application paths
+automasapi_root=/opt/automasapi
+automasapi_runtime_dir=/var/lib/automasapi
+automasapi_log_dir=/var/log/automasapi
+
+# Dedicated MariaDB user (REQUIRED — do not use root)
+automasapi_db_user=automasapi
+automasapi_db_pass=CHANGE_ME_DB_PASSWORD
+automasapi_db_host=localhost
+automasapi_db_port=3306
+automasapi_db_name=asterisk
+automasapi_cdr_db_name=asteriskcdrdb
+
+# CDR schema repair (admin JWT only). Normal API DB user must NOT have ALTER.
+# Create a dedicated maintenance user, for example:
+#   GRANT ALTER ON asteriskcdrdb.cdr TO 'automasapi_maint'@'localhost' IDENTIFIED BY '...';
+#   GRANT SELECT ON information_schema.* TO 'automasapi_maint'@'localhost';
+automasapi_cdr_maint_db_user=automasapi_maint
+automasapi_cdr_maint_db_pass=CHANGE_ME_CDR_MAINT_PASSWORD
+automasapi_cdr_repair_approval_token=CHANGE_ME_REPAIR_APPROVAL_TOKEN
+
+# Optional dedicated API credentials (in addition to Issabel AMI login)
+# automasapi_auth_user=erp
+# automasapi_auth_hash=CHANGE_ME_BCRYPT_HASH
+
+# JWT signing key: >= 32 random bytes, Base64-encoded (REQUIRED)
+automasapi_jwt_secret=CHANGE_ME_BASE64_32_PLUS_BYTES
+automasapi_jwt_expires=3600
+automasapi_jwt_refresh_mult=24
+
+# Permissions granted on successful login
+automasapi_permissions=read,write,secrets,ami,dialplan,admin,reload
+
+# Trusted ERP / e-commerce backend addresses (comma-separated IPs or CIDRs)
+# Empty = no IP filter (not recommended for internet-facing hosts)
+automasapi_allowed_ips=
+
+# CORS origins (empty recommended for server-to-server integrations)
+automasapi_cors_origins=
+
+# Compatibility / hardening toggles
+automasapi_allow_legacy_get_renew=1
+automasapi_redact_secrets=0
+automasapi_enable_help=0
+automasapi_auth_max_attempts=5
+automasapi_auth_lock_seconds=300
+automasapi_max_body_size=1048576
+automasapi_max_upload_size=10485760

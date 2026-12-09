@@ -1,0 +1,50 @@
+# Automas API — Release Process
+
+## Versioning
+
+- File: `VERSION` (single line, no `v` prefix)
+- Git tags: `v` + VERSION (example: `v1.0.0-rc.1`)
+- Archive name: `automasapi-v1.0.0-rc.1.tar.gz`
+
+Initial staging release: **1.0.0-rc.1**
+
+## Maintainer checklist
+
+1. Update `VERSION` and changelog notes as needed.
+2. `bash scripts/validate-manifest.sh`
+3. `bash scripts/build-release.sh --version $(tr -d '[:space:]' < VERSION)`
+4. Optional: `AUTOMASAPI_GPG_KEY_ID=… bash scripts/sign-release.sh dist/automasapi-v….tar.gz`
+5. Tag and push to trigger GitHub Actions, or attach `dist/*` assets manually to a GitHub Release.
+
+## Artifacts
+
+| File | Purpose |
+|------|---------|
+| `automasapi-vVERSION.tar.gz` | Installable package |
+| `automasapi-vVERSION.tar.gz.sha256` | SHA-256 of the archive |
+| `automasapi-vVERSION.tar.gz.asc` | Detached GPG signature (optional) |
+| `automasapi-vVERSION-INSTALL.txt` | Short install instructions |
+| `automasapi-vVERSION-RELEASE_INFO.txt` | Build metadata |
+
+## Package integrity
+
+- Build refuses live `config/automasapi.conf`, `.env`, private keys, and denied paths.
+- Manifest `install_copy` / `package_files` coverage is validated before archive creation.
+- The archive embeds `checksums.sha256` for contained files; `install.sh` verifies when digest lines are present.
+
+## Signing policy
+
+- Private keys stay in CI secrets or an offline signing host.
+- Public key may ship as `keys/automasapi-release-public.asc`.
+- Operators verify with `bash verify-release.sh [--require-signature] ARCHIVE`.
+
+## Customer entry points (inside the package)
+
+```bash
+sudo bash install.sh     # fresh
+sudo bash update.sh      # existing
+sudo automasapi-ctl …    # version|status|health|update|rollback
+bash verify-release.sh   # integrity
+```
+
+Maintainer-only tooling under `scripts/` is **not** shipped in production archives.

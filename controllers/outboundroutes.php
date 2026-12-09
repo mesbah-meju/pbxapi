@@ -1,7 +1,5 @@
 <?php
 
-// completely customized by mesbah
- 
 class outboundroutes extends rest {
     protected $table           = "outbound_routes";
     protected $id_field        = 'route_id';

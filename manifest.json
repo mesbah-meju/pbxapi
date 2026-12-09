@@ -1,0 +1,195 @@
+{
+  "product": "Automas API",
+  "vendor": "Automas Technologies",
+  "package_name": "automasapi",
+  "version_file": "VERSION",
+  "public_base_url_path": "/automasapi",
+  "checksum_file": "checksums.sha256",
+  "checksum_algorithm": "sha256",
+  "php_min_version": "7.4",
+  "compatible_platforms": ["Issabel 5", "Rocky Linux 8", "Apache", "PHP 7.4", "Asterisk", "MariaDB"],
+  "directories": {
+    "app_root": "/opt/automasapi",
+    "public_root": "/var/www/html/automasapi",
+    "config_root": "/etc/automasapi",
+    "runtime_root": "/var/lib/automasapi",
+    "log_root": "/var/log/automasapi",
+    "backup_root": "/var/lib/automasapi/backups",
+    "legacy_api": "/var/www/html/pbxapi"
+  },
+  "parent_directories": [
+    "/opt",
+    "/var/www/html",
+    "/etc",
+    "/var/lib",
+    "/var/log"
+  ],
+  "ownership": {
+    "app_root": { "user": "root", "group": "apache", "dir_mode": "0755", "file_mode": "0640" },
+    "public_root": { "user": "root", "group": "apache", "dir_mode": "0755", "file_mode": "0644" },
+    "config_root": { "user": "root", "group": "apache", "dir_mode": "0750", "file_mode": "0640" },
+    "runtime_root": { "user": "apache", "group": "apache", "dir_mode": "0750", "file_mode": "0640" },
+    "log_root": { "user": "apache", "group": "apache", "dir_mode": "0750", "file_mode": "0640" },
+    "backup_root": { "user": "root", "group": "root", "dir_mode": "0700", "file_mode": "0600" }
+  },
+  "php_readonly_paths": [
+    "/opt/automasapi"
+  ],
+  "php_writable_paths": [
+    "/var/lib/automasapi/ratelimit",
+    "/var/log/automasapi"
+  ],
+  "external_writable_paths_preserved": [
+    "/var/lib/asterisk/moh",
+    "/var/lib/asterisk/sounds/custom",
+    "/etc/asterisk/voicemail.conf"
+  ],
+  "dependencies": {
+    "packages": ["httpd", "php", "php-mysqlnd", "php-json", "mariadb", "sox"],
+    "apache_modules": ["rewrite", "authz_core"],
+    "binaries": ["httpd", "php", "mysql", "sox", "sha256sum", "apachectl"]
+  },
+  "apache": {
+    "conf_template": "config/apache-automasapi.conf.example",
+    "conf_destination": "/etc/httpd/conf.d/automasapi.conf",
+    "legacy_disable_conf": "/etc/httpd/conf.d/automasapi-legacy-pbxapi-deny.conf"
+  },
+  "config_templates": [
+    {
+      "src": "config/automasapi.conf.example",
+      "dst": "/etc/automasapi/automasapi.conf",
+      "mode": "0640",
+      "overwrite": false
+    }
+  ],
+  "ami": {
+    "mode": "existing_issabel",
+    "username_source": "amiadminuser (default admin)",
+    "password_source": "/etc/issabel.conf amiadminpwd",
+    "create_dedicated_user": false,
+    "modify_manager_permissions": false
+  },
+  "install_copy": [
+    { "src": "bootstrap.php", "dst": "/opt/automasapi/bootstrap.php" },
+    { "src": "Parsedown.php", "dst": "/opt/automasapi/Parsedown.php", "optional": true },
+    { "src": "lib/", "dst": "/opt/automasapi/lib/" },
+    { "src": "models/", "dst": "/opt/automasapi/models/" },
+    { "src": "controllers/", "dst": "/opt/automasapi/controllers/" },
+    { "src": "public/index.php", "dst": "/var/www/html/automasapi/index.php" },
+    { "src": "public/index.html", "dst": "/var/www/html/automasapi/index.html" },
+    { "src": "public/.htaccess", "dst": "/var/www/html/automasapi/.htaccess" },
+    { "src": "public/assets/", "dst": "/var/www/html/automasapi/assets/" },
+    { "src": "VERSION", "dst": "/opt/automasapi/VERSION" },
+    { "src": "manifest.json", "dst": "/opt/automasapi/manifest.json" },
+    { "src": "bin/automasapi-ctl", "dst": "/usr/local/sbin/automasapi-ctl" },
+    { "src": "rollback.sh", "dst": "/usr/local/share/automasapi/rollback.sh" },
+    { "src": "update.sh", "dst": "/usr/local/share/automasapi/update.sh" },
+    { "src": "verify-release.sh", "dst": "/usr/local/share/automasapi/verify-release.sh" }
+  ],
+  "package_files": [
+    "VERSION",
+    "manifest.json",
+    "README.md",
+    "install.sh",
+    "update.sh",
+    "upgrade.sh",
+    "uninstall.sh",
+    "rollback.sh",
+    "verify-release.sh",
+    "bootstrap.php",
+    "index.php",
+    "readme.php",
+    "bin/automasapi-ctl",
+    "config/automasapi.conf.example",
+    "config/apache-automasapi.conf.example",
+    "docs/INSTALL.md",
+    "docs/COMPATIBILITY.md",
+    "docs/CDR_REPAIR.md",
+    "docs/DISTRIBUTION.md",
+    "docs/RELEASE.md",
+    "lib/",
+    "models/",
+    "controllers/",
+    "public/"
+  ],
+  "package_excludes": [
+    ".git/",
+    ".github/",
+    "dist/",
+    "scripts/",
+    "config/automasapi.conf",
+    ".env",
+    "*.log",
+    "backups/",
+    "SECURITY_HARDENING.md",
+    "docs/AUTOMAS_FINAL_REPORT.md",
+    "keys/*private*"
+  ],
+  "approved_endpoints": [
+    "POST /authenticate",
+    "GET /authenticate/renewtoken",
+    "POST /authenticate/renewtoken",
+    "GET /cdr/records",
+    "GET /cdr/latest",
+    "GET /cdr/schema",
+    "GET /cdr/db-repair/status",
+    "POST /cdr/db-repair",
+    "GET /extensions/statuses",
+    "MAP /extensions",
+    "MAP /trunks",
+    "MAP /outboundroutes",
+    "MAP /inboundroutes",
+    "MAP /classofservice",
+    "MAP /ringgroups",
+    "MAP /queues",
+    "MAP /manager",
+    "MAP /blacklist",
+    "MAP /callflow",
+    "MAP /timeconditions",
+    "MAP /timegroups",
+    "MAP /ivr",
+    "MAP /conferences",
+    "MAP /recordings",
+    "MAP /musiconhold",
+    "MAP /systemrecordings",
+    "MAP /disa",
+    "MAP /dialplaninjection"
+  ],
+  "disabled_endpoints": [
+    "GET /readme.php"
+  ],
+  "database": {
+    "create_user": true,
+    "grants": [
+      "SELECT, INSERT, UPDATE, DELETE, CREATE, INDEX ON asterisk.*",
+      "SELECT, INSERT, UPDATE, DELETE, CREATE, INDEX ON asteriskcdrdb.*"
+    ],
+    "maintenance_grants": [
+      "ALTER ON asteriskcdrdb.cdr",
+      "SELECT ON information_schema.*"
+    ],
+    "forbidden_roles": ["root", "mysql.sys"],
+    "notes": "Normal API DB account must not receive ALTER. CDR repair uses automasapi_cdr_maint_db_* only."
+  },
+  "legacy_migration": {
+    "detect_path": "/var/www/html/pbxapi",
+    "backup_required": true,
+    "require_explicit_activation": true,
+    "require_explicit_removal": true,
+    "disable_http_before_removal": true,
+    "package_restore_watch": true
+  },
+  "backup": {
+    "include": [
+      "/opt/automasapi",
+      "/var/www/html/automasapi",
+      "/etc/automasapi",
+      "/var/www/html/pbxapi"
+    ],
+    "retain_count": 5
+  },
+  "rollback": {
+    "restore_automas_from_backup": true,
+    "do_not_auto_reenable_legacy_http": true
+  }
+}

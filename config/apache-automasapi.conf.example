@@ -1,0 +1,28 @@
+# Automas API — deploy as /etc/httpd/conf.d/automasapi.conf
+# (or the equivalent sites-available path). Adjust if DocumentRoot differs.
+
+<Directory "/var/www/html/automasapi">
+    Options -Indexes +FollowSymLinks
+    AllowOverride All
+    Require all granted
+</Directory>
+
+# Private application source must never be published by Apache.
+<Directory "/opt/automasapi">
+    Require all denied
+</Directory>
+
+<Directory "/etc/automasapi">
+    Require all denied
+</Directory>
+
+<Directory "/var/lib/automasapi">
+    Require all denied
+</Directory>
+
+<Directory "/var/log/automasapi">
+    Require all denied
+</Directory>
+
+# Request body ceiling (bytes). Tune to match automasapi_max_body_size.
+LimitRequestBody 10485760

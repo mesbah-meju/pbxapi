@@ -1,7 +1,5 @@
 <?php
 
-// completely customized by mesbah
-
 class classofservice extends rest {
     protected $table      = "customcontexts_contexts";
     protected $id_field   = 'context';

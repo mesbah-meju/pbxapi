@@ -38,6 +38,12 @@ class dialplaninjection extends rest {
     protected $context               = 'injection-';
     protected $category              = 'Dialplan Injection';
 
+    function __construct($f3, $ami_connect=0, $sql_mapper=1) {
+        parent::__construct($f3, $ami_connect, $sql_mapper);
+        // Arbitrary dialplan commands require elevated permission.
+        security::requirePermission($f3, security::PERM_DIALPLAN);
+    }
+
     public function getDestinations($f3) {
         $ret = array();
         if($this->provides_destinations == true) {

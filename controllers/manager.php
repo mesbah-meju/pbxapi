@@ -28,16 +28,40 @@ class manager extends asmanager {
 
     protected $response = array();
 
+    /**
+     * Elevated AMI actions require dialplan or admin permission in addition to ami.
+     */
+    protected function assertActionAllowed($f3, $action) {
+        $elevated = array(
+            'originate', 'dbput', 'dbdel', 'dbdeltree', 'reload', 'hangup', 'userevent'
+        );
+        if (in_array($action, $elevated, true)) {
+            if (!security::hasPermission($f3, security::PERM_DIALPLAN)
+                && !security::hasPermission($f3, security::PERM_ADMIN)) {
+                security::logEvent('authorization_failure', array(
+                    'reason' => 'ami_action_denied',
+                    'action' => $action
+                ));
+                security::requirePermission($f3, security::PERM_DIALPLAN);
+            }
+            security::logEvent('config_mutation', array(
+                'action' => 'ami_'.$action,
+                'user' => (string)$f3->get('AUTH_USER')
+            ));
+        }
+    }
+
     function delete($f3) {
 
         if($this->conn) {
             $action = $f3->get('PARAMS.id');
+            $this->assertActionAllowed($f3, $action);
             switch($action) {
 
             case "dbdel":
                 parse_str($f3->get('BODY'),$params);
-                $family = $params['family'];
-                $key    = $params['key'];
+                $family = isset($params['family']) ? $params['family'] : '';
+                $key    = isset($params['key']) ? $params['key'] : '';
                 $res = $this->ami->DatabaseDel($family,$key);
                 header('Content-Type: application/json');
                 if($res) {
@@ -55,13 +79,14 @@ class manager extends asmanager {
 
         if($this->conn) {
             $action = $f3->get('PARAMS.id');
+            $this->assertActionAllowed($f3, $action);
             switch($action) {
 
             case "dbput":
                 parse_str($f3->get('BODY'),$params);
-                $family = $params['family'];
-                $key    = $params['key'];
-                $value  = $params['value'];
+                $family = isset($params['family']) ? $params['family'] : '';
+                $key    = isset($params['key']) ? $params['key'] : '';
+                $value  = isset($params['value']) ? $params['value'] : '';
                 $res = $this->ami->DatabasePut($family,$key,$value);
                 header('Content-Type: application/json');
                 if($res) {
@@ -79,6 +104,7 @@ class manager extends asmanager {
 
         if($this->conn) {
             $action = $f3->get('PARAMS.id');
+            $this->assertActionAllowed($f3, $action);
 
             switch($action) {
 

@@ -1,5 +1,16 @@
-    RewriteEngine On
-    RewriteCond %{REQUEST_FILENAME} !-f
-    RewriteCond %{REQUEST_FILENAME} !-d
-    RewriteCond %{REQUEST_FILENAME} !-l
-    RewriteRule .* index.php [L,QSA]
+# Package-root .htaccess for accidental web exposure of the source tree.
+# Production public entry uses public/.htaccess under /var/www/html/automasapi.
+Options -Indexes
+
+<IfModule mod_authz_core.c>
+  <FilesMatch "(?i)\.(md|sql|bak|old|orig|save|swp|dist|example|inc|ini|conf|log|yml|yaml|json|lock|sh)$">
+    Require all denied
+  </FilesMatch>
+  <FilesMatch "(?i)^(readme\.php|Parsedown\.php|bootstrap\.php|install\.sh|upgrade\.sh|uninstall\.sh)$">
+    Require all denied
+  </FilesMatch>
+</IfModule>
+
+RewriteEngine On
+RewriteRule ^(controllers|models|lib|config|docs|public)/ - [F,L]
+RewriteRule .* - [F,L]
