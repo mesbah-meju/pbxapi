@@ -74,6 +74,18 @@ detect_os() {
 }
 
 detect_web_user() {
+  local apache_user=""
+  if [[ -f /etc/httpd/conf.d/issabel.conf ]]; then
+    apache_user="$(awk 'BEGIN{IGNORECASE=1} /^[[:space:]]*User[[:space:]]+/ {print $2; exit}' /etc/httpd/conf.d/issabel.conf | tr -d '\r')"
+  fi
+  if [[ -n "$apache_user" ]] && id "$apache_user" >/dev/null 2>&1; then
+    echo "$apache_user"
+    return
+  fi
+  if id asterisk >/dev/null 2>&1 && [[ -d /var/www/html/themes ]]; then
+    echo asterisk
+    return
+  fi
   if id apache >/dev/null 2>&1; then echo apache; return; fi
   if id www-data >/dev/null 2>&1; then echo www-data; return; fi
   if id nginx >/dev/null 2>&1; then echo nginx; return; fi
@@ -597,6 +609,7 @@ write_backup() {
   if [[ -d /var/www/html/automasapi && "$PUBLIC_ROOT" != "/var/www/html/automasapi" ]]; then
     backup_path_if_present "$dest" "/var/www/html/automasapi" "html-automasapi.tgz"
   fi
+  theme_backup_managed_css "$dest"
   cat >"${dest}/backup.meta" <<EOF
 APP_ROOT=${APP_ROOT}
 PUBLIC_ROOT=${PUBLIC_ROOT}
@@ -1585,10 +1598,35 @@ apache_file_targets_api() {
   grep -Eq "${PUBLIC_ROOT}|${PUBLIC_URL_PATH}|/var/www/html/pbxapi|/pbxapi|/automasapi" "$file"
 }
 
-apache_file_has_restrictions() {
+apache_htaccess_is_automas_managed() {
   local file="$1"
   [[ -f "$file" ]] || return 1
-  grep -Eiq 'Require[[:space:]]+(ip|all[[:space:]]+denied)|Allow[[:space:]]+from|Deny[[:space:]]+from|Require[[:space:]]+host' "$file"
+  grep -Eq 'Automas API public protection' "$file" && return 0
+  grep -Eq 'RewriteRule \.\* index\.php' "$file" && grep -Eq 'RewriteRule \^\$ index\.html' "$file"
+}
+
+apache_file_has_ip_restrictions() {
+  local file="$1"
+  [[ -f "$file" ]] || return 1
+  grep -Eiq 'Require[[:space:]]+ip|Allow[[:space:]]+from|Deny[[:space:]]+from|Require[[:space:]]+host' "$file"
+}
+
+apache_file_has_restrictions() {
+  local file="$1"
+  local stripped
+  [[ -f "$file" ]] || return 1
+  if apache_htaccess_is_automas_managed "$file"; then
+    apache_file_has_ip_restrictions "$file"
+    return
+  fi
+  apache_file_has_ip_restrictions "$file" && return 0
+  stripped="$(awk '
+    BEGIN { skip=0 }
+    /<FilesMatch/ { skip=1 }
+    skip==0 { print }
+    /<\/FilesMatch>/ { skip=0 }
+  ' "$file")"
+  printf '%s\n' "$stripped" | grep -Eiq 'Require[[:space:]]+all[[:space:]]+denied'
 }
 
 extract_apache_allowed_ips() {
@@ -1665,10 +1703,53 @@ apache_conflict_dedicated_file() {
   return 1
 }
 
+apache_conflict_snapshot_file() {
+  printf '%s\n' "${STATE_DIR}/apache.conflicts.snapshot"
+}
+
+snapshot_legacy_apache_restrictions() {
+  local snap file
+  mkdir -p "$STATE_DIR"
+  snap="$(apache_conflict_snapshot_file)"
+  if [[ -f "$snap" && -f "${STATE_DIR}/steps/deploy" ]]; then
+    return 0
+  fi
+  collect_apache_api_conflicts
+  : >"$snap"
+  for file in "${APACHE_CONFLICT_FILES[@]:-}"; do
+    [[ -n "$file" ]] || continue
+    printf '%s\n' "$file" >>"$snap"
+  done
+  if [[ "${#APACHE_CONFLICT_FILES[@]}" -gt 0 ]]; then
+    log "Recorded genuine Apache API restrictions before deployment"
+  fi
+}
+
 migrate_apache_api_restrictions() {
   local approve="${1:-0}"
-  local file ip op
-  collect_apache_api_conflicts
+  local file ip op snap
+  snap="$(apache_conflict_snapshot_file)"
+  if [[ -f "$snap" ]]; then
+    APACHE_CONFLICT_FILES=()
+    APACHE_CONFLICT_IPS=()
+    while IFS= read -r file; do
+      [[ -n "$file" && -f "$file" ]] || continue
+      apache_file_has_restrictions "$file" || continue
+      APACHE_CONFLICT_FILES+=("$file")
+    done <"$snap"
+    if [[ -f "${ORIGINAL_LEGACY_BACKUP}/pbxapi.htaccess" ]] && apache_file_has_restrictions "${ORIGINAL_LEGACY_BACKUP}/pbxapi.htaccess"; then
+      APACHE_CONFLICT_FILES+=("${ORIGINAL_LEGACY_BACKUP}/pbxapi.htaccess")
+    fi
+    for file in "${APACHE_CONFLICT_FILES[@]:-}"; do
+      [[ -n "$file" ]] || continue
+      while IFS= read -r ip; do
+        [[ -n "$ip" ]] || continue
+        APACHE_CONFLICT_IPS+=("$ip")
+      done < <(extract_apache_allowed_ips "$file")
+    done
+  else
+    collect_apache_api_conflicts
+  fi
   if [[ "${#APACHE_CONFLICT_FILES[@]}" -eq 0 ]]; then
     return 0
   fi
@@ -1731,28 +1812,136 @@ detect_issabel_themes_dir() {
   return 1
 }
 
-current_issabel_theme() {
+issabel_settings_db() {
+  local candidate
+  for candidate in /var/www/db/settings.db /var/www/html/../db/settings.db /var/lib/issabel/settings.db; do
+    if [[ -f "$candidate" ]]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+issabel_settings_get() {
+  local key="$1" db php_bin value=""
+  db="$(issabel_settings_db || true)"
+  [[ -n "$db" ]] || return 1
+  php_bin="${PHP_BIN:-php}"
+  if command -v "$php_bin" >/dev/null 2>&1; then
+    value="$("$php_bin" -r '
+      $db = $argv[1]; $key = $argv[2];
+      try {
+        $pdo = new PDO("sqlite:" . $db);
+        $st = $pdo->prepare("SELECT value FROM settings WHERE key = ?");
+        $st->execute(array($key));
+        $row = $st->fetch(PDO::FETCH_NUM);
+        if ($row && isset($row[0])) { echo $row[0]; }
+      } catch (Exception $e) {}
+    ' "$db" "$key" 2>/dev/null || true)"
+  elif command -v sqlite3 >/dev/null 2>&1; then
+    value="$(sqlite3 "$db" "SELECT value FROM settings WHERE key='${key}' LIMIT 1;" 2>/dev/null || true)"
+  fi
+  value="$(printf '%s' "$value" | tr -d '\r')"
+  [[ -n "$value" ]] || return 1
+  printf '%s\n' "$value"
+}
+
+issabel_settings_set() {
+  local key="$1" value="$2" db php_bin
+  db="$(issabel_settings_db || true)"
+  [[ -n "$db" ]] || return 1
+  php_bin="${PHP_BIN:-php}"
+  if command -v "$php_bin" >/dev/null 2>&1; then
+    "$php_bin" -r '
+      $db = $argv[1]; $key = $argv[2]; $value = $argv[3];
+      $pdo = new PDO("sqlite:" . $db);
+      $st = $pdo->prepare("SELECT COUNT(*) FROM settings WHERE key = ?");
+      $st->execute(array($key));
+      $count = (int)$st->fetchColumn();
+      if ($count > 0) {
+        $up = $pdo->prepare("UPDATE settings SET value = ? WHERE key = ?");
+        $up->execute(array($value, $key));
+      } else {
+        $ins = $pdo->prepare("INSERT INTO settings (value, key) VALUES (?, ?)");
+        $ins->execute(array($value, $key));
+      }
+    ' "$db" "$key" "$value"
+    return 0
+  fi
+  if command -v sqlite3 >/dev/null 2>&1; then
+    sqlite3 "$db" "UPDATE settings SET value='${value}' WHERE key='${key}'; INSERT INTO settings (value, key) SELECT '${value}', '${key}' WHERE NOT EXISTS (SELECT 1 FROM settings WHERE key='${key}');"
+    return 0
+  fi
+  return 1
+}
+
+theme_dir_valid() {
+  local dir="$1"
+  [[ -d "$dir" && -f "${dir}/_common/index.tpl" && -f "${dir}/_common/_menu.tpl" && -f "${dir}/_common/login.tpl" ]]
+}
+
+issabel_version_detected() {
   local value=""
+  value="$(issabel_settings_get issabel_version_release || true)"
+  if [[ -z "$value" && -f /etc/issabel.conf ]]; then
+    value="$(awk -F= 'BEGIN{IGNORECASE=1} /^[[:space:]]*issabel_version[[:space:]]*=/ {gsub(/\r/,"",$2); gsub(/^[[:space:]]+|[[:space:]]+$/,"",$2); print $2}' /etc/issabel.conf | tail -n1)"
+  fi
+  printf '%s\n' "${value:-unknown}"
+}
+
+current_issabel_theme() {
+  local value="" themes_dir theme
+  themes_dir="$(detect_issabel_themes_dir || true)"
+  value="$(issabel_settings_get theme || true)"
+  value="$(printf '%s' "$value" | tr -d '[:space:]"')"
+  if [[ -n "$value" && "$value" =~ ^[A-Za-z0-9_]+$ ]]; then
+    if [[ -z "$themes_dir" || -d "${themes_dir}/${value}" ]]; then
+      printf '%s\n' "$value"
+      return 0
+    fi
+  fi
   if [[ -f /etc/issabel.conf ]]; then
     value="$(awk -F= '
       BEGIN { IGNORECASE=1 }
-      /^[[:space:]]*theme[[:space:]]*=/ {
+      /^[[:space:]]*(mainTheme|theme)[[:space:]]*=/ {
         gsub(/\r/, "", $2)
-        gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2)
+        gsub(/["[:space:]]/, "", $2)
         print $2
       }
     ' /etc/issabel.conf | tail -n1)"
+    if [[ -n "$value" && "$value" != "default" && -n "$themes_dir" && -d "${themes_dir}/${value}" ]]; then
+      printf '%s\n' "$value"
+      return 0
+    fi
   fi
-  printf '%s\n' "${value:-default}"
+  if [[ -n "$themes_dir" ]]; then
+    for theme in tenant elastixneo automas_issabel blackmin giox default; do
+      if theme_dir_valid "${themes_dir}/${theme}"; then
+        printf '%s\n' "$theme"
+        return 0
+      fi
+    done
+    for theme in "$themes_dir"/*; do
+      if theme_dir_valid "$theme"; then
+        printf '%s\n' "$(basename "$theme")"
+        return 0
+      fi
+    done
+  fi
+  printf '%s\n' "tenant"
 }
 
 set_issabel_theme() {
   local name="$1"
-  [[ -f /etc/issabel.conf ]] || die "/etc/issabel.conf missing"
-  if grep -Eq '^[[:space:]]*theme[[:space:]]*=' /etc/issabel.conf; then
-    sed -i -E "s/^[[:space:]]*theme[[:space:]]*=.*/theme=${name}/" /etc/issabel.conf
-  else
-    printf '\ntheme=%s\n' "$name" >>/etc/issabel.conf
+  [[ "$name" =~ ^[A-Za-z0-9_]+$ ]] || die "Invalid theme name"
+  if ! issabel_settings_set theme "$name"; then
+    log "WARNING: unable to write Issabel settings theme key; CSS modernization still applied"
+  fi
+  if [[ -f /etc/issabel.conf ]]; then
+    if grep -Eq '^[[:space:]]*mainTheme[[:space:]]*=' /etc/issabel.conf; then
+      sed -i -E "s/^[[:space:]]*mainTheme[[:space:]]*=.*/mainTheme=${name}/" /etc/issabel.conf
+    fi
   fi
 }
 
@@ -1797,12 +1986,17 @@ theme_replace_branding_default() {
 
 theme_migrate_branding_defaults() {
   theme_replace_branding_default favicon "images/issabel_logo_mini2.png" "favicon.ico"
-  theme_replace_branding_default color_sidebar "#111827" "#10151b"
+  theme_replace_branding_default color_sidebar "#111827" "#0b1f3a"
+  theme_replace_branding_default color_sidebar "#10151b" "#0b1f3a"
   theme_replace_branding_default color_header "#1f2937" "#ffffff"
-  theme_replace_branding_default color_bg "#f3f4f6" "#eef1f4"
-  theme_replace_branding_default color_text "#111827" "#1a1f26"
-  theme_replace_branding_default color_muted "#6b7280" "#5c6770"
-  theme_replace_branding_default color_border "#e5e7eb" "#d7dee6"
+  theme_replace_branding_default color_bg "#f3f4f6" "#f3f6fb"
+  theme_replace_branding_default color_bg "#eef1f4" "#f3f6fb"
+  theme_replace_branding_default color_text "#111827" "#1a2332"
+  theme_replace_branding_default color_text "#1a1f26" "#1a2332"
+  theme_replace_branding_default color_muted "#6b7280" "#5b6b7c"
+  theme_replace_branding_default color_muted "#5c6770" "#5b6b7c"
+  theme_replace_branding_default color_border "#e5e7eb" "#d5deea"
+  theme_replace_branding_default color_border "#d7dee6" "#d5deea"
 }
 
 theme_ensure_branding_conf() {
@@ -1822,13 +2016,13 @@ logo_sidebar=images/issabel_logo_mini2.png
 favicon=favicon.ico
 color_primary=#f15a24
 color_primary_dark=#c44512
-color_sidebar=#10151b
+color_sidebar=#0b1f3a
 color_header=#ffffff
-color_bg=#eef1f4
+color_bg=#f3f6fb
 color_surface=#ffffff
-color_text=#1a1f26
-color_muted=#5c6770
-color_border=#d7dee6
+color_text=#1a2332
+color_muted=#5b6b7c
+color_border=#d5deea
 color_danger=#b91c1c
 color_success=#047857
 EOF
@@ -1839,10 +2033,141 @@ EOF
 theme_generate_branding() {
   local dest="$1"
   local php_bin="${PHP_BIN:-php}"
-  [[ -f "${dest}/generate-branding.php" ]] || die "Theme branding generator missing"
+  [[ -f "${dest}/generate-branding.php" ]] || return 0
   command -v "$php_bin" >/dev/null 2>&1 || php_bin="$(command -v php || true)"
-  [[ -n "$php_bin" ]] || die "php is required to generate theme branding"
+  [[ -n "$php_bin" ]] || return 0
   "$php_bin" "${dest}/generate-branding.php" >/dev/null
+}
+
+theme_package_version() {
+  local src ver=""
+  src="$(theme_package_dir || true)"
+  if [[ -n "${PKG_DIR:-}" && -f "${PKG_DIR}/VERSION" ]]; then
+    ver="$(tr -d '[:space:]' <"${PKG_DIR}/VERSION")"
+  elif [[ -f "${SHARE_ROOT}/VERSION" ]]; then
+    ver="$(tr -d '[:space:]' <"${SHARE_ROOT}/VERSION")"
+  elif [[ -f "${APP_ROOT}/VERSION" ]]; then
+    ver="$(tr -d '[:space:]' <"${APP_ROOT}/VERSION")"
+  fi
+  printf '%s\n' "${ver:-1.0.0-rc.5}"
+}
+
+theme_write_overlay() {
+  local file="$1" import_path="$2" version="$3"
+  mkdir -p "$(dirname "$file")"
+  cat >"$file" <<EOF
+/* Automas managed overlay ${version} */
+@import url("${import_path}?v=${version}");
+EOF
+}
+
+theme_last_stylesheet() {
+  local tpl="$1" href="" line
+  [[ -f "$tpl" ]] || return 1
+  while IFS= read -r line; do
+    line="${line#href=\"}"
+    line="${line%\"}"
+    line="${line%%\?*}"
+    [[ "$line" == http* || "$line" == //* ]] && continue
+    [[ "$line" == *libs/* ]] && continue
+    href="$line"
+  done < <(grep -Eo 'href="[^"]+\.css[^"]*"' "$tpl")
+  [[ -n "$href" ]] || return 1
+  if [[ "$href" == *themes/* ]]; then
+    href="${href##*themes/}"
+    href="${href#*/}"
+  fi
+  if [[ "$href" == *css/* ]]; then
+    href="css/${href##*css/}"
+  else
+    href="${href##*/}"
+  fi
+  printf '%s\n' "$href"
+}
+
+theme_apply_favicon() {
+  local dest="$1" src favicon_src=""
+  src="$(theme_package_dir || true)"
+  if [[ -n "$src" && -f "${src}/favicon.ico" ]]; then
+    favicon_src="${src}/favicon.ico"
+  elif [[ -f "${dest}/favicon.ico" ]]; then
+    favicon_src="${dest}/favicon.ico"
+  fi
+  [[ -n "$favicon_src" ]] || return 0
+  cp -a "$favicon_src" "${dest}/favicon.ico"
+  if [[ -f /var/www/html/favicon.ico || -d /var/www/html ]]; then
+    cp -a "$favicon_src" /var/www/html/favicon.ico
+    chmod 0644 /var/www/html/favicon.ico || true
+  fi
+  touch "${dest}/favicon.ico" /var/www/html/favicon.ico 2>/dev/null || true
+}
+
+theme_apply_modern_css() {
+  local dest="$1" src version href overlay import_path
+  src="$(theme_package_dir)" || die "Automas theme package not found"
+  version="$(theme_package_version)"
+  mkdir -p "${dest}/css"
+  cp -a "${src}/css/automas-modern.css" "${dest}/css/automas-modern.css"
+  if [[ -f "${src}/css/overrides.css" ]]; then
+    theme_write_overlay "${dest}/css/overrides.css" "automas-modern.css" "$version"
+  fi
+  if [[ -f "${dest}/css/theme.css" || -f "${src}/css/theme.css" ]]; then
+    theme_write_overlay "${dest}/css/theme.css" "automas-modern.css" "$version"
+  fi
+  for href in \
+    "$(theme_last_stylesheet "${dest}/_common/index.tpl" || true)" \
+    "$(theme_last_stylesheet "${dest}/_common/login.tpl" || true)"
+  do
+    [[ -n "$href" ]] || continue
+    [[ "$href" == http* || "$href" == //* ]] && continue
+    overlay="${dest}/${href}"
+    case "$href" in
+      css/*) import_path="automas-modern.css" ;;
+      *) import_path="css/automas-modern.css" ;;
+    esac
+    if [[ "$href" != "css/automas-modern.css" ]]; then
+      theme_write_overlay "$overlay" "$import_path" "$version"
+    fi
+  done
+  if [[ -f "${dest}/css/purple.css" ]]; then
+    theme_write_overlay "${dest}/css/purple.css" "automas-modern.css" "$version"
+  fi
+  if [[ -f "${dest}/css/purple-login.css" ]]; then
+    theme_write_overlay "${dest}/css/purple-login.css" "automas-modern.css" "$version"
+  fi
+  if [[ -f "${src}/.htaccess" ]]; then
+    cp -a "${src}/.htaccess" "${dest}/.htaccess"
+  fi
+  if [[ ! -f "${dest}/images/issabel_logo_mini.png" && -f "${src}/images/issabel_logo_mini.png" ]]; then
+    mkdir -p "${dest}/images"
+    cp -a "${src}/images/issabel_logo_mini.png" "${dest}/images/issabel_logo_mini.png"
+  fi
+  if [[ ! -f "${dest}/images/issabel_logo_mini2.png" && -f "${src}/images/issabel_logo_mini2.png" ]]; then
+    mkdir -p "${dest}/images"
+    cp -a "${src}/images/issabel_logo_mini2.png" "${dest}/images/issabel_logo_mini2.png"
+  fi
+  theme_apply_favicon "$dest"
+  printf '%s\n' "$version" >"${dest}/.automas-theme-version"
+  touch "${dest}/css/automas-modern.css"
+}
+
+theme_backup_managed_css() {
+  local dest="$1" themes_dir theme_dir tmp
+  themes_dir="$(detect_issabel_themes_dir || true)"
+  [[ -n "$themes_dir" ]] || return 0
+  theme_dir="${themes_dir}/${THEME_NAME}"
+  [[ -d "$theme_dir" ]] || return 0
+  tmp="$(mktemp -d)"
+  mkdir -p "${tmp}/css"
+  local rel
+  for rel in css/automas-modern.css css/overrides.css css/theme.css css/purple.css css/purple-login.css css/branding.css favicon.ico .htaccess .automas-theme-version; do
+    if [[ -f "${theme_dir}/${rel}" ]]; then
+      mkdir -p "${tmp}/$(dirname "$rel")"
+      cp -a "${theme_dir}/${rel}" "${tmp}/${rel}"
+    fi
+  done
+  tar -C "$tmp" -czf "${dest}/theme-managed-css.tgz" .
+  rm -rf "$tmp"
 }
 
 theme_preserve_custom_assets() {
@@ -1862,47 +2187,46 @@ theme_preserve_custom_assets() {
 }
 
 theme_copy_files() {
-  local src dest backup_dir="" themes_dir
+  local src dest themes_dir
   src="$(theme_package_dir)" || die "Automas theme package not found"
   themes_dir="$(detect_issabel_themes_dir)" || die "Issabel themes directory not found"
   dest="${themes_dir}/${THEME_NAME}"
-  mkdir -p "$(dirname "$dest")"
+  mkdir -p "$(dirname "$dest")" "$STATE_DIR"
   if [[ -d "$dest" ]]; then
-    backup_dir="${BACKUP_ROOT}/theme-automas-$(date +%Y%m%d%H%M%S)"
-    mkdir -p "$backup_dir"
-    cp -a "$dest"/. "$backup_dir"/
-    echo "$backup_dir" >"${STATE_DIR}/theme.last_files_backup"
+    log "Adopting existing ${THEME_NAME} in place"
+    theme_ensure_branding_conf
+    theme_migrate_branding_defaults
+    theme_apply_modern_css "$dest"
+    theme_generate_branding "$dest"
+    theme_apply_permissions "$dest"
+    touch "${STATE_DIR}/theme.adopted"
+    return 0
   fi
-  rm -rf "$dest"
   mkdir -p "$dest"
   cp -a "$src"/. "$dest"/
   find "$dest" \( -name desktop.ini -o -name Thumbs.db -o -name '*.psd' \) -delete
   theme_ensure_branding_conf
   theme_migrate_branding_defaults
-  theme_preserve_custom_assets "$backup_dir" "$dest"
+  theme_apply_modern_css "$dest"
   theme_generate_branding "$dest"
   theme_apply_permissions "$dest"
 }
 
 theme_record_previous() {
-  local current themes_dir
+  local current
   mkdir -p "$STATE_DIR" "$BACKUP_ROOT"
   current="$(current_issabel_theme)"
   if [[ "$current" != "$THEME_NAME" ]]; then
     printf '%s\n' "$current" >"${STATE_DIR}/theme.previous"
-    themes_dir="$(detect_issabel_themes_dir || true)"
-    if [[ -n "$themes_dir" && -d "${themes_dir}/${current}" ]]; then
-      tar -C "$themes_dir" -czf "${BACKUP_ROOT}/theme-previous-${current}.tgz" "$current"
-    fi
   elif [[ ! -f "${STATE_DIR}/theme.previous" ]]; then
-    printf '%s\n' "default" >"${STATE_DIR}/theme.previous"
+    printf '%s\n' "tenant" >"${STATE_DIR}/theme.previous"
   fi
 }
 
 theme_install() {
   local themes_dir dest current
-  [[ -f /etc/issabel.conf ]] || die "Issabel is not installed"
-  themes_dir="$(detect_issabel_themes_dir)" || die "Unable to detect Issabel themes directory"
+  detect_issabel_themes_dir >/dev/null || die "Unable to detect Issabel themes directory"
+  themes_dir="$(detect_issabel_themes_dir)"
   current="$(current_issabel_theme)"
   theme_record_previous
   theme_copy_files
@@ -1912,14 +2236,15 @@ theme_install() {
   mkdir -p "$STATE_DIR"
   touch "${STATE_DIR}/theme.managed"
   printf '%s\n' "$themes_dir" >"${STATE_DIR}/theme.dir"
-  log "Installed and activated theme ${THEME_NAME} in ${dest} (previous: ${current})"
+  log "Activated theme ${THEME_NAME} in ${dest} (previous: ${current})"
 }
 
 theme_update() {
-  local themes_dir current
-  [[ -f "${STATE_DIR}/theme.managed" ]] || die "Automas theme is not managed on this server"
+  local themes_dir current dest
   themes_dir="$(detect_issabel_themes_dir)" || die "Unable to detect Issabel themes directory"
   current="$(current_issabel_theme)"
+  dest="${themes_dir}/${THEME_NAME}"
+  [[ -d "$dest" ]] || die "Automas theme directory is not installed"
   theme_copy_files
   if [[ "$current" == "$THEME_NAME" ]]; then
     set_issabel_theme "$THEME_NAME"
@@ -1927,28 +2252,41 @@ theme_update() {
     log "Preserving current Issabel theme preference: ${current}"
   fi
   theme_clear_caches
-  log "Updated theme files in ${themes_dir}/${THEME_NAME}; branding config preserved"
+  mkdir -p "$STATE_DIR"
+  touch "${STATE_DIR}/theme.managed"
+  log "Updated managed theme styling in ${dest}; templates and scripts were preserved"
 }
 
 theme_status() {
-  local themes_dir current previous managed="no" installed="no"
+  local themes_dir current previous managed="no" installed="no" adopted="no" stylesheets="" version="" dest=""
   themes_dir="$(detect_issabel_themes_dir || true)"
   current="$(current_issabel_theme)"
   previous="none"
   [[ -f "${STATE_DIR}/theme.previous" ]] && previous="$(tr -d '[:space:]' <"${STATE_DIR}/theme.previous")"
   [[ -f "${STATE_DIR}/theme.managed" ]] && managed="yes"
-  [[ -n "$themes_dir" && -f "${themes_dir}/${THEME_NAME}/themesetup.php" ]] && installed="yes"
+  [[ -f "${STATE_DIR}/theme.adopted" ]] && adopted="yes"
+  dest="${themes_dir:+${themes_dir}/${THEME_NAME}}"
+  [[ -n "$themes_dir" && -d "$dest" ]] && installed="yes"
+  [[ -n "$dest" && -f "${dest}/.automas-theme-version" ]] && version="$(tr -d '[:space:]' <"${dest}/.automas-theme-version")"
+  if [[ -n "$dest" && -f "${dest}/_common/index.tpl" ]]; then
+    stylesheets="$(grep -Eo 'href="[^"]+\.css[^"]*"' "${dest}/_common/index.tpl" | sed -E 's/^href="//; s/"$//' | tr '\n' ' ')"
+  fi
   echo "theme_name:      ${THEME_NAME}"
   echo "themes_dir:      ${themes_dir:-not found}"
+  echo "theme_dir:       ${dest:-not found}"
   echo "current_theme:   ${current}"
   echo "previous_theme:  ${previous}"
+  echo "issabel_version: $(issabel_version_detected)"
   echo "installed:       ${installed}"
   echo "managed:         ${managed}"
+  echo "adopted:         ${adopted}"
+  echo "css_version:     ${version:-absent}"
+  echo "stylesheets:     ${stylesheets:-unknown}"
   echo "branding_config: ${THEME_CONF}$([[ -f $THEME_CONF ]] && echo ' (present)' || echo ' (absent)')"
-  if [[ -n "$themes_dir" && -f "${themes_dir}/${THEME_NAME}/css/branding.css" ]]; then
-    echo "branding_css:    present"
+  if [[ -n "$dest" && -f "${dest}/css/automas-modern.css" ]]; then
+    echo "modern_css:      present"
   else
-    echo "branding_css:    absent"
+    echo "modern_css:      absent"
   fi
 }
 
@@ -1956,15 +2294,63 @@ theme_restore() {
   local previous
   [[ -f "${STATE_DIR}/theme.previous" ]] || die "No previous theme recorded"
   previous="$(tr -d '[:space:]' <"${STATE_DIR}/theme.previous")"
-  [[ -n "$previous" ]] || previous="default"
+  [[ -n "$previous" ]] || previous="tenant"
   set_issabel_theme "$previous"
   theme_clear_caches
   rm -f "${STATE_DIR}/theme.managed"
   log "Restored Issabel theme ${previous}"
 }
 
+theme_cleanup() {
+  local confirm="${1:-0}" themes_dir current previous theme keep
+  [[ "$confirm" == "1" || -f "${STATE_DIR}/theme.cleanup.approved" ]] \
+    || die "Theme cleanup requires operator approval. Re-run with --confirm or create ${STATE_DIR}/theme.cleanup.approved"
+  themes_dir="$(detect_issabel_themes_dir)" || die "Unable to detect Issabel themes directory"
+  current="$(current_issabel_theme)"
+  previous="tenant"
+  [[ -f "${STATE_DIR}/theme.previous" ]] && previous="$(tr -d '[:space:]' <"${STATE_DIR}/theme.previous")"
+  for theme in "$themes_dir"/*; do
+    [[ -d "$theme" ]] || continue
+    keep="$(basename "$theme")"
+    case "$keep" in
+      tenant|automas_issabel|"$current"|"$previous") continue ;;
+    esac
+    theme_dir_valid "$theme" || continue
+    rm -rf "$theme"
+    log "Removed unused theme ${keep}"
+  done
+}
+
+theme_management_wanted() {
+  local themes_dir current
+  [[ "${INSTALL_AUTOMAS_THEME:-0}" == "1" ]] && return 0
+  [[ -f "${STATE_DIR}/theme.managed" ]] && return 0
+  current="$(current_issabel_theme)"
+  [[ "$current" == "$THEME_NAME" ]] && return 0
+  themes_dir="$(detect_issabel_themes_dir || true)"
+  [[ -n "$themes_dir" && -d "${themes_dir}/${THEME_NAME}" && "$current" == "$THEME_NAME" ]]
+}
+
 theme_update_if_managed() {
-  if [[ -f "${STATE_DIR}/theme.managed" ]]; then
-    theme_update
+  local themes_dir
+  if theme_management_wanted; then
+    themes_dir="$(detect_issabel_themes_dir || true)"
+    if [[ -n "$themes_dir" && -d "${themes_dir}/${THEME_NAME}" ]]; then
+      theme_update
+    else
+      theme_install
+    fi
   fi
+}
+
+theme_restore_managed_css() {
+  local backup="$1" themes_dir dest
+  [[ -f "${backup}/theme-managed-css.tgz" ]] || return 0
+  themes_dir="$(detect_issabel_themes_dir || true)"
+  [[ -n "$themes_dir" ]] || return 0
+  dest="${themes_dir}/${THEME_NAME}"
+  [[ -d "$dest" ]] || return 0
+  tar -C "$dest" -xzf "${backup}/theme-managed-css.tgz"
+  theme_apply_permissions "$dest"
+  theme_clear_caches
 }

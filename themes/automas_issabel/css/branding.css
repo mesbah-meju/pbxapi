@@ -1,13 +1,13 @@
 :root {
   --automas-primary: #f15a24;
   --automas-primary-dark: #c44512;
-  --automas-sidebar: #10151b;
+  --automas-sidebar: #0b1f3a;
   --automas-header: #ffffff;
-  --automas-bg: #eef1f4;
+  --automas-bg: #f3f6fb;
   --automas-surface: #ffffff;
-  --automas-text: #1a1f26;
-  --automas-muted: #5c6770;
-  --automas-border: #d7dee6;
+  --automas-text: #1a2332;
+  --automas-muted: #5b6b7c;
+  --automas-border: #d5deea;
   --automas-danger: #b91c1c;
   --automas-success: #047857;
 }

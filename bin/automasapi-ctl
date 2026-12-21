@@ -61,7 +61,7 @@ Usage: automasapi-ctl <command> [options]
   https enable|disable|status
   security status
   firewall status
-  theme install|update|status|restore
+  theme install|update|status|restore|cleanup [--confirm]
 EOF
 }
 
@@ -252,7 +252,15 @@ cmd_theme() {
     update) need_root; theme_update ;;
     status) theme_status ;;
     restore) need_root; theme_restore ;;
-    *) die "Usage: automasapi-ctl theme install|update|status|restore" ;;
+    cleanup)
+      need_root
+      if [[ "${2:-}" == "--confirm" || "${1:-}" == "--confirm" ]]; then
+        theme_cleanup 1
+      else
+        theme_cleanup 0
+      fi
+      ;;
+    *) die "Usage: automasapi-ctl theme install|update|status|restore|cleanup [--confirm]" ;;
   esac
 }
 

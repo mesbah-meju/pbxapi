@@ -366,7 +366,7 @@ Automas API ${VERSION} — installation
 Management:
      sudo automasapi-ctl version|status|health|update|rollback
      sudo automasapi-ctl trusted-ip|https|security|firewall
-     sudo automasapi-ctl theme install|update|status|restore
+     sudo automasapi-ctl theme install|update|status|restore|cleanup
 
 Docs: docs/INSTALL.md, docs/DISTRIBUTION.md, docs/RELEASE.md
 EOF

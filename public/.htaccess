@@ -1,3 +1,4 @@
+# Automas API public protection. Sensitive-file denies are not API IP restrictions.
 Options -Indexes
 DirectoryIndex index.html index.php
 

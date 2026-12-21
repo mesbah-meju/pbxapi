@@ -1,5 +1,17 @@
 # Automas API changelog
 
+## 1.0.0-rc.5 — 2026-12-21
+
+Staging release for Issabel 5.
+
+- Issabel theme detection now reads the live GUI theme from the settings database instead of falling back to `default`.
+- Existing unmanaged `automas_issabel` installations are adopted in place and receive the modern CSS without replacing templates, JavaScript, or PHP.
+- Install and update apply the navy sidebar and light workspace automatically whenever Automas theme management is enabled or `automas_issabel` is already active.
+- Managed stylesheets are replaced cleanly on update, with favicon cache handling, Smarty cache clearing, and Issabel theme activation.
+- Unused themes can be removed only after operator approval, keeping `tenant` and the Automas theme.
+- Apache restriction detection ignores Automas sensitive-file `.htaccess` denies and records genuine legacy restrictions before deployment.
+- Public `/pbxapi`, AMI credentials, JWT secrets, trusted IPs, HTTPS settings, database indexes, and ERP/CRM compatibility remain preserved.
+
 ## 1.0.0-rc.4 — 2026-12-21
 
 Staging release for Issabel 5.

@@ -72,9 +72,10 @@ sudo automasapi-ctl theme install
 sudo automasapi-ctl theme update
 sudo automasapi-ctl theme status
 sudo automasapi-ctl theme restore
+sudo automasapi-ctl theme cleanup --confirm
 ```
 
-The Automas Issabel theme is optional. Default API install and update keep the current Issabel theme. Branding lives in `/etc/automasapi/theme.conf` and is preserved during theme updates. `theme restore` returns Issabel to the previously active theme.
+The Automas Issabel theme is optional for public installs that still use a stock Issabel theme. When Automas theme management is enabled, or when `automas_issabel` is already the active theme, install and update apply the modern CSS automatically. Existing unmanaged `automas_issabel` directories are adopted in place. Branding lives in `/etc/automasapi/theme.conf`. `theme restore` returns Issabel to the previously active theme. Unused themes are removed only with operator approval.
 
 Trusted IP rules apply only to API access. SIP, RTP, AMI, WebRTC and SSH firewall rules stay unchanged. Enabling the filter or removing an address is refused when the current SSH operator address would lose API access.
 

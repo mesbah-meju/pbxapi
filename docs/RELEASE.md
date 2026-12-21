@@ -3,12 +3,12 @@
 ## Versioning
 
 - File: `VERSION` (single line, no `v` prefix)
-- Git tags: `v` + VERSION (example: `v1.0.0-rc.4`)
-- Archive name: `automasapi-v1.0.0-rc.4.tar.gz`
+- Git tags: `v` + VERSION (example: `v1.0.0-rc.5`)
+- Archive name: `automasapi-v1.0.0-rc.5.tar.gz`
 - Changelog: `CHANGELOG.md`
 
-Current staging release: **1.0.0-rc.4**  
-Previous staging release: **1.0.0-rc.3**
+Current staging release: **1.0.0-rc.5**  
+Previous staging release: **1.0.0-rc.4**
 
 ## Maintainer checklist
 

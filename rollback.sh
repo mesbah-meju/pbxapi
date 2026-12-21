@@ -112,5 +112,8 @@ resolve_public_name ""
 # Re-apply current API access rules so trusted IPs and HTTPS survive rollback
 # unless --restore-config restored an earlier configuration.
 apply_api_access_rules
+if declare -F theme_restore_managed_css >/dev/null 2>&1; then
+  theme_restore_managed_css "$BACKUP"
+fi
 log "Rollback complete"
 echo "Restored from ${BACKUP}"

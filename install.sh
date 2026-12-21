@@ -225,7 +225,7 @@ activate() {
 
 usage() {
   cat <<EOF
-Usage: $0 [--public-name NAME] [--trusted-ip ADDR] [--enable-ip-filter] [--https] [--activate] [--apply-firewall] [--migrate-apache-ips] [--with-automas-theme] [--help]
+Usage: $0 [--public-name NAME] [--trusted-ip ADDR] [--enable-ip-filter] [--https] [--activate] [--apply-firewall] [--migrate-apache-ips] [--with-automas-theme] [--remove-unused-themes] [--help]
 
 Fresh install defaults to public URL /pbxapi.
 Existing installations keep their current public URL.
@@ -239,6 +239,7 @@ Existing installations keep their current public URL.
   --apply-firewall       Record operator approval for optional disruptive firewall policy
   --migrate-apache-ips   Approve migrating existing Apache API IP restrictions
   --with-automas-theme   Install and activate the optional Automas Issabel theme
+  --remove-unused-themes Remove unused Issabel themes after operator approval
 EOF
 }
 
@@ -253,6 +254,7 @@ main() {
   INSTALL_ENABLE_IP_FILTER=0
   INSTALL_REQUIRE_HTTPS=""
   INSTALL_AUTOMAS_THEME=0
+  REMOVE_UNUSED_THEMES=0
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --help|-h) usage; exit 0 ;;
@@ -260,6 +262,7 @@ main() {
       --apply-firewall) APPLY_FIREWALL=1; mkdir -p "$STATE_DIR"; touch "${STATE_DIR}/firewall.approved"; shift ;;
       --migrate-apache-ips) MIGRATE_APACHE_IPS=1; mkdir -p "$STATE_DIR"; touch "${STATE_DIR}/apache.migrate.approved"; shift ;;
       --with-automas-theme) INSTALL_AUTOMAS_THEME=1; shift ;;
+      --remove-unused-themes) REMOVE_UNUSED_THEMES=1; mkdir -p "$STATE_DIR"; touch "${STATE_DIR}/theme.cleanup.approved"; shift ;;
       --public-name) requested_name="${2:-}"; shift 2 ;;
       --trusted-ip) INSTALL_TRUSTED_IPS+=("${2:-}"); shift 2 ;;
       --enable-ip-filter) INSTALL_ENABLE_IP_FILTER=1; shift ;;
@@ -295,11 +298,13 @@ main() {
   log "Automas API ${VERSION} on ${OS_ID} ${OS_VERSION_ID}; public ${PUBLIC_URL_PATH}"
   create_dirs
   preserve_original_legacy_backup
+  snapshot_legacy_apache_restrictions
 
   if ! is_activated && step_done deploy && install_files_ready; then
     log "Resuming previous installation without repeating deployment, credential provisioning or migrations"
     deploy_management_files
     apply_permissions
+    snapshot_legacy_apache_restrictions
     migrate_apache_api_restrictions "${MIGRATE_APACHE_IPS:-0}"
     apply_install_security_preferences
     activate
@@ -330,6 +335,9 @@ apply_optional_theme() {
     theme_install
   else
     theme_update_if_managed
+  fi
+  if [[ "${REMOVE_UNUSED_THEMES:-0}" == "1" ]]; then
+    theme_cleanup 1
   fi
 }
 
