@@ -3257,12 +3257,7 @@ scan_file_confirmed_malicious() {
   if grep -aFq 'Emad__Was__Here' "$file" && grep -aEq '(system|shell_exec|passthru|exec|popen|proc_open)[[:space:]]*\([[:space:]]*\$_(REQUEST|GET|POST|COOKIE)' "$file"; then
     return 0
   fi
-  if grep -aEiq 'FilesMan|c99shell|WSO[[:space:]]|b374k|r57shell' "$file"; then
-    return 0
-  fi
-  if grep -aEiq '\$_(POST|GET|REQUEST|COOKIE)' "$file" \
-    && grep -aEiq 'shell_exec|passthru|proc_open|system[[:space:]]*\(|exec[[:space:]]*\(|popen[[:space:]]*\(' "$file" \
-    && grep -aEiq 'elastixSession|elastix_user|paloSantoACL|acl_user|setAdmin\(' "$file"; then
+  if grep -aEiq 'FilesMan|c99shell|r57shell|b374k|WSO[[:space:]]*[0-9]|WSO Shell' "$file"; then
     return 0
   fi
   return 1
@@ -3280,6 +3275,10 @@ scan_file_suspicious() {
     return 0
   fi
   if grep -aEiq 'eval[[:space:]]*(/\*[^*]*\*/[[:space:]]*)?\([[:space:]]*base64_decode|(system|shell_exec|passthru|exec|popen|proc_open)[[:space:]]*\([[:space:]]*\$_(REQUEST|GET|POST|COOKIE)|NewQbx|lookii|QlcdGuDwHoJRx6DaYkdotaj1|Emad__Was__Here' "$file"; then
+    return 0
+  fi
+  if grep -aEiq 'session_name[[:space:]]*\([[:space:]]*['\''"]elastixSession' "$file" \
+    && grep -aEiq '(system|shell_exec|passthru|exec|popen|proc_open)[[:space:]]*\([[:space:]]*\$_(REQUEST|GET|POST|COOKIE)' "$file"; then
     return 0
   fi
   case "${file,,}" in
