@@ -37,7 +37,7 @@ $tpl = '{assign var="AUTOMAS_COMPANY_NAME" value="' . automas_tpl_escape($brandi
     . '{assign var="AUTOMAS_LOGO_LOGIN" value="' . automas_tpl_escape($branding['logo_login']) . "\"}\n"
     . '{assign var="AUTOMAS_LOGO_SIDEBAR" value="' . automas_tpl_escape($branding['logo_sidebar']) . "\"}\n"
     . '{assign var="AUTOMAS_FAVICON" value="' . automas_tpl_escape($branding['favicon']) . "\"}\n"
-    . '{assign var="AUTOMAS_COPYRIGHT_YEAR" value=$smarty.now|date_format:"%Y"}' . "\n";
+    . '{assign var="AUTOMAS_COPYRIGHT_YEAR" value="' . date('Y') . "\"}\n";
 
 if (file_put_contents($themeRoot . '/css/branding.css', $css) === false) {
     fwrite(STDERR, "Unable to write branding.css\n");

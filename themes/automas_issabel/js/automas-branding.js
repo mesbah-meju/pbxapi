@@ -70,6 +70,7 @@
       document.title = branded(document.title, brand);
     }
     walk(document.body, brand);
+    brandDialogs(brand);
     var headings = document.querySelectorAll('h1, h2, h3, .dashboard-title, .box-title, .panel-title, legend');
     for (var i = 0; i < headings.length; i += 1) {
       var text = (headings[i].textContent || '').replace(/^\s+|\s+$/g, '');
@@ -79,9 +80,32 @@
     }
   }
 
+  function brandDialogs(brand) {
+    var title = document.querySelector('.neo-modal-issabel-popup-title');
+    var content = document.querySelector('.neo-modal-issabel-popup-content');
+    if (title && title.textContent) {
+      title.textContent = branded(title.textContent.replace(/About Issabel/g, brand.about), brand);
+    }
+    if (content) {
+      walk(content, brand);
+    }
+  }
+
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', apply);
   } else {
     apply();
+  }
+  if (window.jQuery) {
+    window.jQuery(document).ajaxComplete(function () {
+      var brand = payload();
+      if (brand) { brandDialogs(brand); }
+    });
+    window.jQuery(document).on('click', '#dialogaboutissabel, a.setadminpassword', function () {
+      window.setTimeout(function () {
+        var brand = payload();
+        if (brand) { brandDialogs(brand); }
+      }, 400);
+    });
   }
 })();

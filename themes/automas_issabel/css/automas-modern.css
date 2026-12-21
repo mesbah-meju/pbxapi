@@ -105,9 +105,15 @@ body.login-page .login-header svg {
   display: none !important;
 }
 
-body.login-page .login-header .description,
 body.login-page .login-progressbar-indicator {
   display: none !important;
+}
+
+body.login-page .login-header .description {
+  display: block !important;
+  margin: 10px 0 0 !important;
+  color: #5b6b7c !important;
+  font-size: 13px !important;
 }
 
 body.login-page .login-progressbar {

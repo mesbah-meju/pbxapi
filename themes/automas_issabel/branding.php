@@ -133,6 +133,7 @@ function automas_theme_apply_smarty_branding(&$smarty)
         'AUTOMAS_COPYRIGHT_YEAR' => $branding['copyright_year'],
         'AUTOMAS_COLOR_PRIMARY' => $branding['color_primary'],
         'ABOUT_ISSABEL2' => $branding['about_label'],
+        'ABOUT_ISSABEL' => $branding['about_label'],
         'CHANGE_PASSWORD' => $branding['password_label'],
         'IssabelWebsite' => $branding['website_label'],
     ));

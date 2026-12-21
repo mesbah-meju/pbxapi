@@ -41,7 +41,7 @@ fi
 
 ARCHIVE_VER="$VERSION"
 [[ "$ARCHIVE_VER" == v* ]] || ARCHIVE_VER="v${ARCHIVE_VER}"
-NAME="automasapi-${ARCHIVE_VER}-build.${BUILD}"
+NAME="automasapi-${ARCHIVE_VER}"
 STAGE="${OUT_DIR}/.stage-${NAME}"
 ARCHIVE="${OUT_DIR}/${NAME}.tar.gz"
 CHECKSUM="${OUT_DIR}/${NAME}.tar.gz.sha256"
@@ -358,7 +358,7 @@ Excluded (never ship):
 EOF
 
 cat >"${STAGE}/${NAME}/INSTALL.txt" <<EOF
-Automas API ${VERSION} build ${BUILD} — installation
+Automas API ${VERSION} — installation
 =====================================
 
 1) Transfer this archive (and .sha256 / .asc) to the PBX. Git is not required on the host.

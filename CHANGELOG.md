@@ -1,20 +1,17 @@
 # Automas API changelog
 
-## 1.0.2 — 2026-12-21
+## 1.0.2 — 2026-12-22
 
-Stable update for Issabel 5.
+Final stable release for Issabel 5.
 
-- Fresh theme installs copy the detected native Issabel theme instead of the reconstructed Automas templates and PHP helpers.
-- Automas CSS, logos, favicon, and the password visibility toggle are applied to that native structure.
-- Updates rebuild incomplete packaged themes from earlier releases and leave complete adopted themes unchanged.
-- Packaged Smarty templates include `_common/_branding.tpl` with the theme-root path.
-- After theme activation the installer checks the Issabel login page and restores the previous working theme if the page returns HTTP 500 or has no login form. API and PBX services stay in place.
-- Native Issabel Lottie login artwork is replaced with the official Automas logo. Sidebar logos, browser titles, favicon, and company branding are corrected on fresh installs and updates, with GPL attribution preserved.
-- Confirmed malicious `atob.php` files are quarantined outside the web root. Suspicious files are never executed, and unconfirmed files are left in place.
-- After a validated Automas activation, unused public themes including `tenant` are removed. One recoverable native theme is kept outside the web root.
-- Corrected build 2 keeps application version 1.0.2, archives the native theme before activation so automatic recovery can restore a complete copy, and makes API health checks validate a real PHP route instead of the static landing page.
-- Remaining user-visible theme text now uses Automas PBX and Automas Technologies from `/etc/automasapi/theme.conf`, including login text, browser titles, headers, footers, dashboard headings, and theme-related messages. Install and update apply those branding corrections without changing Issabel source, translation keys, internal identifiers, or GPL attribution.
-- Corrected build 3 keeps application version 1.0.2 and publishes those remaining branding corrections under a distinct archive and checksum. The original `v1.0.2` and `v1.0.2-build.2` archives stay unchanged.
+- Application version stays 1.0.2. Fresh installs copy the detected native Issabel theme and then apply Automas CSS, logos, favicon, and the password visibility toggle. Incomplete packaged themes from earlier releases are rebuilt automatically.
+- Login and authenticated templates initialize Automas branding variables in the page itself so company name, product name, logos, and favicon render on both the login screen and the signed-in interface.
+- Fresh installs and updates deploy the full managed image set, including the official login logo, sidebar logo, favicon, and the remaining theme images.
+- The native Issabel Lottie login artwork is replaced with the official Automas logo. Browser titles, login text, dashboard headings, menus, and About dialogs use Automas PBX and Automas Technologies from `/etc/automasapi/theme.conf`.
+- Required Issabel copyright and GPL attribution remain, without promotional Issabel branding. Translation keys, internal identifiers, Issabel source, API contracts, AMI credentials, and PBX data stay unchanged.
+- Theme activation succeeds only after the rendered login page shows the configured branding and the login logo, sidebar logo, and favicon are present and reachable. HTTP 500, a missing login form, or failed branding validation restores the archived native theme. API and PBX services stay in place.
+- Confirmed malicious `atob.php` files are quarantined outside the web root. After a validated Automas activation, unused public themes including `tenant` are removed, and one recoverable native theme is kept outside the web root.
+- API health checks validate a real PHP route instead of the static landing page. Installer cleanup and backup retention stay automatic.
 
 ## 1.0.1 — 2026-12-21
 

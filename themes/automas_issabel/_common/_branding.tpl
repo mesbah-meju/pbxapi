@@ -9,4 +9,4 @@
 {assign var="AUTOMAS_LOGO_LOGIN" value="images/issabel_logo_mini.png"}
 {assign var="AUTOMAS_LOGO_SIDEBAR" value="images/issabel_logo_mini2.png"}
 {assign var="AUTOMAS_FAVICON" value="favicon.ico"}
-{assign var="AUTOMAS_COPYRIGHT_YEAR" value=$smarty.now|date_format:"%Y"}
+{assign var="AUTOMAS_COPYRIGHT_YEAR" value="2026"}

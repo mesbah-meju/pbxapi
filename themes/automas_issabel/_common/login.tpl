@@ -1,4 +1,15 @@
-{include file="_common/_branding.tpl"}
+{assign var="AUTOMAS_COMPANY_NAME" value="Automas Technologies"}
+{assign var="AUTOMAS_PRODUCT_NAME" value="Automas PBX"}
+{assign var="AUTOMAS_WEBSITE" value="https://www.automas.com.bd/"}
+{assign var="AUTOMAS_LOGIN_TEXT" value="Sign in to Automas PBX"}
+{assign var="AUTOMAS_ABOUT_LABEL" value="About Automas PBX"}
+{assign var="AUTOMAS_PASSWORD_LABEL" value="Change Automas PBX Password"}
+{assign var="AUTOMAS_WEBSITE_LABEL" value="Automas Technologies"}
+{assign var="AUTOMAS_DASHBOARD_HEADING" value="Automas PBX"}
+{assign var="AUTOMAS_LOGO_LOGIN" value="images/issabel_logo_mini.png"}
+{assign var="AUTOMAS_LOGO_SIDEBAR" value="images/issabel_logo_mini2.png"}
+{assign var="AUTOMAS_FAVICON" value="favicon.ico"}
+{assign var="AUTOMAS_COPYRIGHT_YEAR" value="2026"}
 <!DOCTYPE html>
 <html lang="{$LANG|default:'en'|escape}">
 <head>
@@ -47,8 +58,7 @@
     </main>
     <footer class="login-meta">
         <a href="{$AUTOMAS_WEBSITE|escape}" rel="noopener noreferrer" target="_blank">{$AUTOMAS_COMPANY_NAME|escape}</a>
-        <span>© {$AUTOMAS_COPYRIGHT_YEAR|escape}</span>
-        <span>{$AUTOMAS_COMPANY_NAME|escape} · <a href="http://www.issabel.org" rel="noopener noreferrer" target="_blank">Issabel</a> {$ISSABEL_LICENSED} <a href="http://www.opensource.org/licenses/gpl-license.php" rel="noopener noreferrer" target="_blank">GPL</a>. 2006 - {$currentyear}.</span>
+        <span>© {$AUTOMAS_COPYRIGHT_YEAR|escape} {$AUTOMAS_COMPANY_NAME|escape}. {$AUTOMAS_PRODUCT_NAME|escape} includes Issabel software, licensed under the <a href="http://www.opensource.org/licenses/gpl-license.php" rel="noopener noreferrer" target="_blank">GPL</a>.</span>
     </footer>
 </div>
 <div id="automas-branding" hidden data-product="{$AUTOMAS_PRODUCT_NAME|escape}" data-company="{$AUTOMAS_COMPANY_NAME|escape}" data-about="{$AUTOMAS_ABOUT_LABEL|escape}" data-password="{$AUTOMAS_PASSWORD_LABEL|escape}" data-website="{$AUTOMAS_WEBSITE_LABEL|escape}" data-dashboard="{$AUTOMAS_DASHBOARD_HEADING|escape}" data-login="{$AUTOMAS_LOGIN_TEXT|escape}"></div>

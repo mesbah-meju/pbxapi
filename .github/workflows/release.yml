@@ -28,13 +28,10 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           APP_VER="$(tr -d '[:space:]' < VERSION)"
           BUILD="$(tr -d '[:space:]' < BUILD)"
-          if [[ "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)-build\.([0-9]+)$ ]]; then
-            TAG_VER="${BASH_REMATCH[1]}"
-            TAG_BUILD="${BASH_REMATCH[2]}"
-            [[ "$TAG_VER" == "$APP_VER" ]] || { echo "Tag version ${TAG_VER} does not match VERSION ${APP_VER}" >&2; exit 1; }
-            [[ "$TAG_BUILD" == "$BUILD" ]] || { echo "Tag build ${TAG_BUILD} does not match BUILD ${BUILD}" >&2; exit 1; }
-          elif [[ "$TAG" == "v${APP_VER}" ]]; then
-            echo "Refusing to replace the already published ${TAG} archive" >&2
+          if [[ "$TAG" == "v${APP_VER}" ]]; then
+            :
+          elif [[ "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)-build\.([0-9]+)$ ]]; then
+            echo "Build tags are retired; publish the stable v${APP_VER} release" >&2
             exit 1
           else
             echo "Unsupported release tag: ${TAG}" >&2
@@ -43,7 +40,7 @@ jobs:
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "version=${APP_VER}" >> "$GITHUB_OUTPUT"
           echo "build=${BUILD}" >> "$GITHUB_OUTPUT"
-          echo "archive=automasapi-v${APP_VER}-build.${BUILD}" >> "$GITHUB_OUTPUT"
+          echo "archive=automasapi-v${APP_VER}" >> "$GITHUB_OUTPUT"
 
       - name: Validate manifest
         run: bash scripts/validate-manifest.sh
@@ -58,6 +55,12 @@ jobs:
           tar -tzf "$ARCHIVE" > dist/archive-list.txt
           grep -F 'config/fail2ban/filter.d/automasapi.conf' dist/archive-list.txt >/dev/null
           grep -F 'checksums.sha256' dist/archive-list.txt >/dev/null
+          grep -F 'themes/automas_issabel/images/issabel_logo_mini.png' dist/archive-list.txt >/dev/null
+          grep -F 'themes/automas_issabel/images/issabel_logo_mini2.png' dist/archive-list.txt >/dev/null
+          grep -F 'themes/automas_issabel/favicon.ico' dist/archive-list.txt >/dev/null
+          grep -F 'themes/automas_issabel/images/help.png' dist/archive-list.txt >/dev/null
+          grep -F 'themes/automas_issabel/images/Icon-user.png' dist/archive-list.txt >/dev/null
+          grep -F 'themes/automas_issabel/images/reload.png' dist/archive-list.txt >/dev/null
           if grep -Eq '(^|/)config/automasapi\.conf$' dist/archive-list.txt; then
             echo "Live config/automasapi.conf must not be packaged" >&2
             exit 1
@@ -121,11 +124,11 @@ jobs:
           ARCHIVE="${{ steps.ver.outputs.archive }}"
           NOTES="$(mktemp)"
           {
-            echo "## Automas API ${VER} build ${BUILD}"
+            echo "## Automas API ${VER}"
             echo
             echo "Automas Technologies — package for Issabel 5."
             echo
-            echo "Application version remains ${VER}. This corrected build does not replace the original v${VER} archive."
+            echo "Final stable release. Application version remains ${VER}."
             echo
             if [[ -f CHANGELOG.md ]]; then
               echo "### Changelog"
@@ -170,6 +173,6 @@ jobs:
           )
           [[ -f "dist/${ARCHIVE}.tar.gz.asc" ]] && ASSETS+=("dist/${ARCHIVE}.tar.gz.asc")
 
-          RELEASE_FLAGS=(--title "Automas API ${VER} build ${BUILD}" --notes-file "$NOTES" --verify-tag --latest)
+          RELEASE_FLAGS=(--title "Automas API ${VER}" --notes-file "$NOTES" --verify-tag --latest)
 
           gh release create "$TAG" "${ASSETS[@]}" "${RELEASE_FLAGS[@]}"
