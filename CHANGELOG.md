@@ -7,7 +7,7 @@ Staging release for Issabel 5.
 - Login is a compact, vertically centered sign-in card with a correctly sized Automas logo, readable footer, and no collapsed-margin white strip.
 - Dashboard applets are consistent navy-accented cards with balanced columns. Chart tables, jqPlot legends, graphs, and embedded widgets are excluded from admin table rules.
 - Sidebar search, active states, logo sizing, and the inline header height are corrected against the live Neon markup.
-- The Automas favicon is installed at the theme path and `/favicon.ico`, with cache headers applied automatically during install and update.
+- The Automas favicon and `/favicon.ico` cache headers are applied only when Automas theme management is enabled. Public API install and update leave the existing PBX favicon and Apache settings unchanged.
 - Theme CSS remains scoped to actual Issabel selectors. JavaScript, PHP, Smarty templates, and module behavior are unchanged.
 
 ## 1.0.0-rc.5 — 2026-12-21

@@ -7,7 +7,7 @@
 # GitHub Releases also publish ARCHIVE.tar.gz.sha256.
 #
 # Digest lines below cover the source package inventory using LF file bytes.
-fdd3a05725b2b80a3008bd888d49ea94b0d07ecfbbecbdac5103c9ad98f6b140  ./CHANGELOG.md
+370c84f27df8eb42f20b9152b24fe64f840c6d1e9859393febc918e7ac2623d1  ./CHANGELOG.md
 f62a04b9ff315a022262e0dca10aa1bff6e9d89689083ae2ead5cf3c8fdf56d1  ./Parsedown.php
 019dbcf8030825dff330a81605a92d46d7d55cf34c41ab46834fdad0303554c9  ./README.md
 eb02b17e4863a705ed6ee8e24b1d62f8539b66c710ccbdddd54e859e8f6d5e35  ./VERSION
@@ -73,7 +73,7 @@ a5aba52ab1c25a3090ce6d595a051e019c61b20d167a9273264f2338d1fcd3d1  ./controllers/
 7fb72b532ebf68a9fed54dbaa0552de9c59153427779ca6318d4391543cf9490  ./docs/INSTALL.md
 bd8075e0aebf22930230096766dd9ffca17ac2678c3a03ce8804dccf6695dbce  ./docs/RELEASE.md
 3a616641cfdd41ab2f9c6aa79878340c2e1e4a2b48720f58e33a4dd8b50412aa  ./index.php
-f27848d724b3f79fa5e04671d2173d80cff0e8b086e9261792076995b98dab42  ./install-lib.sh
+b15b1aba17ba8347667bf90a770ebe5af53ecc6093ec2d8c00693a94a54862f0  ./install-lib.sh
 09cd35975279eed648cd9ec2e2534f6ccceb828294a2b564a56234628e051360  ./install.sh
 79e9e0f994611e8cb5f4649d9858cbfb4e9245fc249dd7fe7d61ebb07b5d3a38  ./lib/CHANGELOG
 cad3c65e3b398e4eefcab52a4b414c1281e5a8483065827ace13bb23637e9747  ./lib/COPYING

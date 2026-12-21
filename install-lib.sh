@@ -2085,8 +2085,39 @@ theme_last_stylesheet() {
   printf '%s\n' "$href"
 }
 
+theme_management_enabled() {
+  [[ "${INSTALL_AUTOMAS_THEME:-0}" == "1" ]] && return 0
+  [[ -f "${STATE_DIR}/theme.managed" ]] && return 0
+  return 1
+}
+
+theme_favicon_conf_paths() {
+  if [[ -d /etc/httpd/conf.d ]]; then
+    printf '%s\n' /etc/httpd/conf.d/automas-favicon.conf
+  elif [[ -d /etc/apache2/conf-available ]]; then
+    printf '%s\n' /etc/apache2/conf-available/automas-favicon.conf
+  fi
+}
+
+theme_favicon_reload_apache() {
+  if command -v apachectl >/dev/null 2>&1; then
+    apachectl graceful >/dev/null 2>&1 || true
+  elif command -v systemctl >/dev/null 2>&1; then
+    systemctl reload httpd >/dev/null 2>&1 || systemctl reload apache2 >/dev/null 2>&1 || true
+  fi
+}
+
+theme_favicon_remove_conf() {
+  local conf
+  conf="$(theme_favicon_conf_paths || true)"
+  [[ -n "$conf" ]] || return 0
+  rm -f "$conf" /etc/apache2/conf-enabled/automas-favicon.conf
+  theme_favicon_reload_apache
+}
+
 theme_apply_favicon() {
-  local dest="$1" src favicon_src="" conf=""
+  local dest="$1" src favicon_src="" conf="" current=""
+  theme_management_enabled || return 0
   src="$(theme_package_dir || true)"
   if [[ -n "$src" && -f "${src}/favicon.ico" ]]; then
     favicon_src="${src}/favicon.ico"
@@ -2097,6 +2128,11 @@ theme_apply_favicon() {
   mkdir -p "$dest"
   cp -a "$favicon_src" "${dest}/favicon.ico"
   chmod 0644 "${dest}/favicon.ico" || true
+  current="$(current_issabel_theme || true)"
+  if [[ "$current" != "$THEME_NAME" && "${INSTALL_AUTOMAS_THEME:-0}" != "1" && "${THEME_ACTIVATE:-0}" != "1" ]]; then
+    theme_favicon_remove_conf
+    return 0
+  fi
   if [[ -d /var/www/html ]]; then
     cp -a "$favicon_src" /var/www/html/favicon.ico
     chmod 0644 /var/www/html/favicon.ico || true
@@ -2105,14 +2141,10 @@ theme_apply_favicon() {
     fi
   fi
   touch "${dest}/favicon.ico" /var/www/html/favicon.ico 2>/dev/null || true
-  if [[ -d /etc/httpd/conf.d ]]; then
-    conf="/etc/httpd/conf.d/automas-favicon.conf"
-  elif [[ -d /etc/apache2/conf-available ]]; then
-    conf="/etc/apache2/conf-available/automas-favicon.conf"
-  fi
+  conf="$(theme_favicon_conf_paths || true)"
   if [[ -n "$conf" ]]; then
     cat >"$conf" <<'EOF'
-# Automas favicon cache handling for Issabel pages without a theme icon link.
+# Automas favicon cache handling. Installed only while Automas theme management is enabled.
 <IfModule mod_headers.c>
   <Location "/favicon.ico">
     Header set Cache-Control "no-cache, must-revalidate"
@@ -2122,11 +2154,7 @@ EOF
     if [[ "$conf" == /etc/apache2/conf-available/automas-favicon.conf && -d /etc/apache2/conf-enabled ]]; then
       ln -sfn "$conf" /etc/apache2/conf-enabled/automas-favicon.conf
     fi
-    if command -v apachectl >/dev/null 2>&1; then
-      apachectl graceful >/dev/null 2>&1 || true
-    elif command -v systemctl >/dev/null 2>&1; then
-      systemctl reload httpd >/dev/null 2>&1 || systemctl reload apache2 >/dev/null 2>&1 || true
-    fi
+    theme_favicon_reload_apache
   fi
   if command -v restorecon >/dev/null 2>&1; then
     restorecon -F "${dest}/favicon.ico" /var/www/html/favicon.ico >/dev/null 2>&1 || true
@@ -2259,6 +2287,9 @@ theme_install() {
   detect_issabel_themes_dir >/dev/null || die "Unable to detect Issabel themes directory"
   themes_dir="$(detect_issabel_themes_dir)"
   current="$(current_issabel_theme)"
+  mkdir -p "$STATE_DIR"
+  touch "${STATE_DIR}/theme.managed"
+  THEME_ACTIVATE=1
   theme_record_previous
   theme_copy_files
   dest="${themes_dir}/${THEME_NAME}"
@@ -2276,6 +2307,8 @@ theme_update() {
   current="$(current_issabel_theme)"
   dest="${themes_dir}/${THEME_NAME}"
   [[ -d "$dest" ]] || die "Automas theme directory is not installed"
+  mkdir -p "$STATE_DIR"
+  touch "${STATE_DIR}/theme.managed"
   theme_copy_files
   if [[ "$current" == "$THEME_NAME" ]]; then
     set_issabel_theme "$THEME_NAME"
@@ -2329,7 +2362,7 @@ theme_restore() {
   set_issabel_theme "$previous"
   theme_clear_caches
   rm -f "${STATE_DIR}/theme.managed"
-  rm -f /etc/httpd/conf.d/automas-favicon.conf /etc/apache2/conf-enabled/automas-favicon.conf /etc/apache2/conf-available/automas-favicon.conf
+  theme_favicon_remove_conf
   log "Restored Issabel theme ${previous}"
 }
 
