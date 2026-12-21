@@ -1,0 +1,10 @@
+# Automas API integrity watches. Loaded from /etc/audit/rules.d when auditd is present.
+-w /var/www/html/.htaccess -p wa -k automasapi-htaccess
+-w /etc/httpd/conf.d/zz-automasapi-webroot.conf -p wa -k automasapi-webroot
+-w /etc/automasapi -p wa -k automasapi-config
+-w /opt/automasapi -p wa -k automasapi-app
+-w /var/www/html/pbxapi -p wa -k automasapi-public
+-w /root/.ssh/authorized_keys -p wa -k automasapi-sshkeys
+-w /etc/cron.d -p wa -k automasapi-cron
+-w /etc/crontab -p wa -k automasapi-cron
+-w /var/spool/cron -p wa -k automasapi-cron

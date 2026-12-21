@@ -4,6 +4,9 @@
 
 Final stable release for Issabel 5.
 
+- Install and update now deny HTTP access to Issabel `configs/`, `cache/`, `templates_c/`, and `var/`, deny PHP execution in `libs/`, phone drop directories, and static admin assets, and keep authenticated `captures/`, login, provisioning, WebRTC, modules, themes, and `/pbxapi` reachable. Managed `.htaccess` files stay root-owned and are restored if the Automas block is removed.
+- Malware scanning remains hash- and content-based across the web root and private API directory, including the confirmed campaign hashes and signatures. Files named `some.php` or other leftover names are reviewed, not deleted, unless content or hashes confirm malware.
+- Install and update record a protected integrity baseline, auditd watches, service inventory, writable-code and package-drift findings, unexpected UID 0 accounts, SSH key anomalies, and Asterisk `live_dangerously` / AMI bind exposure. Disruptive firewall, SSH, AMI, and service changes still require explicit approval. A previously compromised server is not declared clean after quarantine.
 - Install and update manage `/var/www/html/.htaccess` and Apache web-root protections with local HTTP validation and recovery. Existing Apache settings and legitimate Issabel routes are preserved.
 - Content-based malware scanning covers the web root and private API directory, including renamed copies of the previously identified `atob.php`, `ajax.php`, and `h.php` webshells. Only known hashes and campaign signatures are quarantined. Legitimate Issabel modules, ionCube loaders, and installer scripts are not treated as malware, and suspicious files are left in place.
 - Install and update remove known campaign persistence from cron, `rc.local`, and a malicious `/opt/update.sh` service. Empty leftover webshell filenames are quarantined. Persistence cleanup is not treated as proof that a previously compromised server is clean.

@@ -116,5 +116,12 @@ apply_api_access_rules
 if declare -F theme_restore_managed_css >/dev/null 2>&1; then
   theme_restore_managed_css "$BACKUP"
 fi
+# Restored trees are scanned again. Confirmed malware is quarantined and never kept.
+if declare -F scan_webshells >/dev/null 2>&1; then
+  scan_webshells quarantine
+fi
+if declare -F apply_webroot_hardening >/dev/null 2>&1; then
+  apply_webroot_hardening
+fi
 log "Rollback complete"
 echo "Restored from ${BACKUP}"

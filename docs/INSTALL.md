@@ -43,9 +43,9 @@ sudo bash install.sh --apply-firewall
 
 ## Automatic web-root security
 
-Fresh install and update maintain a marked block in `/var/www/html/.htaccess` and a managed Apache companion file. Directory listing is disabled. Sensitive files, compiled templates, logs, database files, backups, and private theme helpers are denied over HTTP. PHP execution is denied in static asset directories. Ordinary Issabel login, API, CSS, images, fonts, and JavaScript remain available. Apache syntax and local HTTP probes must succeed; a failed check restores the previous web-root rules and stops the install. Host-wide protective rules stay in place across API rollback or uninstall.
+Fresh install and update maintain a marked block in `/var/www/html/.htaccess` and a managed Apache companion file. Directory listing is disabled. HTTP access to `configs/`, `cache/`, `templates_c/`, and `var/` is denied. Sensitive files, compiled templates, logs, database files, backups, and private theme helpers are denied over HTTP. PHP execution is denied in `libs/`, static asset directories, and unused phone drop directories. Authenticated `captures/`, ordinary Issabel login, provisioning, WebRTC, modules, themes, API, CSS, images, fonts, and JavaScript remain available. Managed `.htaccess` files stay root-owned. Apache syntax and local HTTP probes must succeed; a failed check restores the previous web-root rules and stops the install. Host-wide protective rules stay in place across API rollback or uninstall.
 
-The installer hashes files in `/var/www/html` and `/opt/automasapi` and inspects PHP content, including renamed copies of known webshells. Only known hashes and campaign signatures move to root-only `/var/lib/automasapi/quarantine`. Legitimate Issabel files and other suspicious files are reported and not deleted. Install and update also remove known campaign persistence from cron, `rc.local`, and a malicious `/opt/update.sh` service. Removing known webshells or persistence is not treated as proof that a previously compromised server is clean.
+The installer hashes files in `/var/www/html` and `/opt/automasapi` and inspects PHP content, including renamed copies of known webshells. Only known hashes and campaign signatures move to root-only `/var/lib/automasapi/quarantine`. Legitimate Issabel files and other suspicious files, including name-only matches, are reported and not deleted. Install and update also remove known campaign persistence from cron, `rc.local`, and a malicious `/opt/update.sh` service, preserve host evidence, record an integrity baseline, and write a bounded incident report. Removing known webshells or persistence is not treated as proof that a previously compromised server is clean.
 
 AMI keeps the existing authenticated URLs and JSON response shape. Header injection, unsafe Originate arguments, arbitrary applications, and unsafe GetVar expressions are rejected. Optional `automasapi_originate_contexts` restricts requested contexts. Empty contexts preserve existing integrations.
 
@@ -75,6 +75,7 @@ sudo automasapi-ctl https enable
 sudo automasapi-ctl https disable
 sudo automasapi-ctl https status
 sudo automasapi-ctl security status
+sudo automasapi-ctl security monitor
 sudo automasapi-ctl firewall status
 sudo automasapi-ctl theme install
 sudo automasapi-ctl theme update

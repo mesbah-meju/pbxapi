@@ -1184,6 +1184,16 @@ detect_firewall_backend() {
   echo none
 }
 
+port_is_listening() {
+  local proto="$1" port="$2"
+  command -v ss >/dev/null 2>&1 || return 1
+  if [[ "$proto" == udp ]]; then
+    ss -lnu 2>/dev/null | grep -Eq "[:.]${port}[[:space:]]"
+  else
+    ss -lnt 2>/dev/null | grep -Eq "[:.]${port}[[:space:]]"
+  fi
+}
+
 record_service_inventory() {
   mkdir -p "$STATE_DIR"
   {
@@ -1191,6 +1201,14 @@ record_service_inventory() {
     echo "http=$(detect_http_ports | tr '\n' ',' | sed 's/,$//')"
     detect_asterisk_ports
     echo "backend=$(detect_firewall_backend)"
+    port_is_listening tcp 3306 && echo "mariadb=3306"
+    port_is_listening tcp 8088 && echo "ari_http=8088"
+    port_is_listening tcp 8089 && echo "ari_https=8089"
+    port_is_listening tcp 4445 && echo "fop2=4445"
+    port_is_listening udp 69 && echo "tftp=69"
+    if [[ -f /etc/asterisk/manager.conf ]]; then
+      echo "ami_bind=$(conf_first_value /etc/asterisk/manager.conf bindaddr)"
+    fi
   } >"${STATE_DIR}/service-ports"
   detect_firewall_backend >"${STATE_DIR}/firewall.backend"
   chmod 0600 "${STATE_DIR}/service-ports" "${STATE_DIR}/firewall.backend"
@@ -1283,26 +1301,35 @@ apply_firewall_hardening() {
   iax="$(awk -F= '$1=="iax"{print $2}' "${STATE_DIR}/service-ports")"
   rtp="$(awk -F= '$1=="rtp"{print $2}' "${STATE_DIR}/service-ports")"
 
-  # Additive allow rules only. Never flush, never change default policy.
+  # Additive allow rules only for services already listening.
+  # Never flush, never change default policy, never open AMI/DB/FOP2/TFTP.
   for http_port in $(detect_http_ports); do
+    port_is_listening tcp "$http_port" || continue
     ensure_port_allowed "$backend" tcp "$http_port" || true
   done
-  ensure_port_allowed "$backend" tcp "$ssh_port" || true
-  ensure_port_allowed "$backend" udp "$sip" || true
-  ensure_port_allowed "$backend" tcp "$sip" || true
-  ensure_port_allowed "$backend" udp "$iax" || true
-  # AMI is an administrative port and is not opened automatically.
-  if [[ "$rtp" == *:* ]]; then
+  if port_is_listening tcp "$ssh_port"; then
+    ensure_port_allowed "$backend" tcp "$ssh_port" || true
+  fi
+  if [[ -n "$sip" ]] && { port_is_listening udp "$sip" || port_is_listening tcp "$sip"; }; then
+    port_is_listening udp "$sip" && ensure_port_allowed "$backend" udp "$sip" || true
+    port_is_listening tcp "$sip" && ensure_port_allowed "$backend" tcp "$sip" || true
+  fi
+  if [[ -n "$iax" ]] && port_is_listening udp "$iax"; then
+    ensure_port_allowed "$backend" udp "$iax" || true
+  fi
+  # AMI, MariaDB, FOP2 and TFTP stay closed unless an operator already allowed them.
+  if [[ "$rtp" == *:* ]] && { pgrep -x asterisk >/dev/null 2>&1 || pidof asterisk >/dev/null 2>&1; }; then
     ensure_rtp_allowed "$backend" "${rtp%%:*}" "${rtp##*:}" || true
   fi
   while IFS= read -r webrtc; do
     [[ "$webrtc" == webrtc_http=* || "$webrtc" == webrtc_https=* ]] || continue
+    port_is_listening tcp "${webrtc#*=}" || continue
     ensure_port_allowed "$backend" tcp "${webrtc#*=}" || true
   done <"${STATE_DIR}/service-ports"
   while IFS= read -r pjsip; do
     [[ "$pjsip" == pjsip=* ]] || continue
-    ensure_port_allowed "$backend" udp "${pjsip#*=}" || true
-    ensure_port_allowed "$backend" tcp "${pjsip#*=}" || true
+    port_is_listening udp "${pjsip#*=}" && ensure_port_allowed "$backend" udp "${pjsip#*=}" || true
+    port_is_listening tcp "${pjsip#*=}" && ensure_port_allowed "$backend" tcp "${pjsip#*=}" || true
   done <"${STATE_DIR}/service-ports"
 
   if [[ "$backend" == "firewalld" ]]; then
@@ -1372,6 +1399,16 @@ configure_fail2ban() {
       systemctl start fail2ban >/dev/null 2>&1 || true
     fi
   fi
+  # Keep existing service jails enabled when their stock configs are already present.
+  local jail_name
+  for jail_name in sshd asterisk asterisk-ami; do
+    if [[ -f "/etc/fail2ban/jail.d/${jail_name}.conf" || -f "/etc/fail2ban/jail.d/${jail_name}.local" ]] \
+      || grep -Eq "^\[${jail_name}\]" /etc/fail2ban/jail.local /etc/fail2ban/jail.conf 2>/dev/null; then
+      if command -v fail2ban-client >/dev/null 2>&1 && fail2ban-client ping >/dev/null 2>&1; then
+        fail2ban-client status "$jail_name" >/dev/null 2>&1 || log "WARNING: Fail2ban jail ${jail_name} is present but not active"
+      fi
+    fi
+  done
   log "Fail2ban jail automasapi configured; existing jails preserved"
 }
 
@@ -1461,6 +1498,10 @@ apply_security_hardening() {
 remove_security_hardening() {
   rm -f /etc/fail2ban/jail.d/automasapi.local /etc/fail2ban/filter.d/automasapi.conf
   rm -f /etc/logrotate.d/automasapi
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl disable --now automasapi-security.timer >/dev/null 2>&1 || true
+  fi
+  rm -f /etc/systemd/system/automasapi-security.service /etc/systemd/system/automasapi-security.timer
   if command -v fail2ban-client >/dev/null 2>&1 && fail2ban-client ping >/dev/null 2>&1; then
     fail2ban-client reload >/dev/null 2>&1 || true
   fi
@@ -1756,6 +1797,8 @@ security_status() {
   if [[ -r "$STATE_DIR/webshell-scan.latest" ]]; then
     echo "last scan:      $(tail -n 1 "$STATE_DIR/webshell-scan.latest")"
   fi
+  echo "incident:       ${LOG_ROOT}/incident-report.txt"
+  echo "note:           quarantine is not proof that a previously compromised server is clean"
 }
 
 firewall_status() {
@@ -3047,7 +3090,7 @@ theme_finalize_activation() {
 webroot_rules() {
   cat <<'RULES'
 Options -Indexes
-<FilesMatch "(?i)(^\.|\.(tpl|sql|sqlite3?|db|bak|old|orig|save|swp|log|ini|env|pem|key|sh)(~)?$|~$)">
+<FilesMatch "(?i)(^\.|\.(tpl|sql|sqlite3?|db|bak|old|orig|save|swp|log|ini|env|pem|key|sh|conf|cfg|inc|yml|yaml)(~)?$|~$)">
     Require all denied
 </FilesMatch>
 RULES
@@ -3090,6 +3133,22 @@ webroot_verify() {
   if [[ -n "${PUBLIC_URL_PATH:-}" ]]; then
     api_code="$(webroot_http_code "$origin${PUBLIC_URL_PATH}/authenticate")"
     [[ "$api_code" == 200 || "$api_code" == 401 || "$api_code" == 405 ]] || return 1
+  fi
+  if [[ -f /var/www/html/configs/default.conf.php ]]; then
+    code="$(webroot_http_code "$origin/configs/default.conf.php")"
+    [[ "$code" == 403 || "$code" == 404 ]] || return 1
+  fi
+  if [[ -f /var/www/html/libs/misc.lib.php ]]; then
+    code="$(webroot_http_code "$origin/libs/misc.lib.php")"
+    [[ "$code" == 403 || "$code" == 404 ]] || return 1
+  fi
+  if [[ -f /var/www/html/captures/mermaid.min.js ]]; then
+    code="$(webroot_http_code "$origin/captures/mermaid.min.js")"
+    [[ "$code" == 200 ]] || return 1
+  fi
+  if [[ -f /var/www/html/index.php ]]; then
+    code="$(webroot_http_code "$origin/index.php")"
+    [[ "$code" =~ ^[23][0-9][0-9]$ || "$code" =~ ^40[13]$ ]] || return 1
   fi
   return 0
 }
@@ -3171,13 +3230,15 @@ apply_webroot_hardening() {
   } >>"$tmp"
   chown root:root "$tmp"; chmod 0644 "$tmp"
   mv -f "$tmp" "$ht"
+  chown root:root "$ht"
+  chmod 0644 "$ht"
   tmp="$(mktemp "$APACHE_CONF_DIR/.automas-webroot.XXXXXXXX")"
   {
     echo '# Automas managed webroot security'
     echo '<DirectoryMatch "^/var/www/html(/|$)">'
     webroot_rules
     echo '</DirectoryMatch>'
-    echo '<DirectoryMatch "^/var/www/html/(templates_c|(?:.*/)?\\.git|(?:.*/)?\\.svn)(/|$)">'
+    echo '<DirectoryMatch "^/var/www/html/(configs|cache|templates_c|var|(?:.*/)?\\.git|(?:.*/)?\\.svn)(/|$)">'
     echo '    Require all denied'
     echo '</DirectoryMatch>'
     echo '<DirectoryMatch "^/var/www/html/themes(/|$)">'
@@ -3185,8 +3246,13 @@ apply_webroot_hardening() {
     echo '        Require all denied'
     echo '    </FilesMatch>'
     echo '</DirectoryMatch>'
-    echo '<DirectoryMatch "^/var/www/html/(images|libs/js|themes/[^/]+/(images|css|fonts|js)|[^/]+/assets)(/|$)">'
+    echo '<DirectoryMatch "^/var/www/html/(images|libs|libs/js|phones|restiapp|restiapps|rest_phone|rest_phones|digium_phone|digium_phones|digiums|themes/[^/]+/(images|css|fonts|js)|[^/]+/assets|admin/assets)(/|$)">'
     echo '    <FilesMatch "(?i)\\.(php[0-9]*|phtml|phar)(\\.|$)">'
+    echo '        Require all denied'
+    echo '    </FilesMatch>'
+    echo '</DirectoryMatch>'
+    echo '<DirectoryMatch "^/var/www/html/captures(/|$)">'
+    echo '    <FilesMatch "(?i)\\.(pcap|cap|raw|tar|tgz|gz|zip|sql|log)$">'
     echo '        Require all denied'
     echo '    </FilesMatch>'
     echo '</DirectoryMatch>'
@@ -3214,6 +3280,10 @@ apply_webroot_hardening() {
   fi
   printf '%s\n' "$work" >"${STATE_DIR}/webroot-recovery-dir"
   date -Is >"$STATE_DIR/webroot-security-verified"
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$ht" "$conf" >"${STATE_DIR}/webroot-integrity.sha256"
+    chmod 0600 "${STATE_DIR}/webroot-integrity.sha256"
+  fi
   log "PASS  Web-root protection: private files and directory index denied; GUI and public CSS reachable"
 }
 
@@ -3268,13 +3338,8 @@ scan_file_suspicious() {
   local file="$1" base
   base="$(basename "$file")"
   case "${base,,}" in
-    atob.php|ajax.php|h.php) return 0 ;;
+    atob.php|ajax.php|h.php|some.php) return 0 ;;
   esac
-  if [[ ! -s "$file" ]]; then
-    case "${base,,}" in
-      atob.php|ajax.php|h.php) return 0 ;;
-    esac
-  fi
   if grep -aEiq 'eval[[:space:]]*(/\*[^*]*\*/[[:space:]]*)?\(|assert[[:space:]]*\(|create_function[[:space:]]*\(' "$file" \
     && grep -aEiq 'base64_decode|gzinflate|gzuncompress|str_rot13|gzdecode' "$file" \
     && grep -aEiq '\$_(POST|GET|REQUEST|COOKIE)' "$file"; then
@@ -3283,12 +3348,17 @@ scan_file_suspicious() {
   if grep -aEiq 'eval[[:space:]]*(/\*[^*]*\*/[[:space:]]*)?\([[:space:]]*base64_decode|(system|shell_exec|passthru|exec|popen|proc_open)[[:space:]]*\([[:space:]]*\$_(REQUEST|GET|POST|COOKIE)|NewQbx|lookii|QlcdGuDwHoJRx6DaYkdotaj1|Emad__Was__Here' "$file"; then
     return 0
   fi
+  if grep -aEiq '\$_SESSION[[:space:]]*\[[[:space:]]*['\''"]issabel_user['\''"][[:space:]]*\][[:space:]]*=[[:space:]]*\$_(GET|POST|REQUEST|COOKIE)' "$file"; then
+    return 0
+  fi
   if grep -aEiq 'session_name[[:space:]]*\([[:space:]]*['\''"]elastixSession' "$file" \
     && grep -aEiq '(system|shell_exec|passthru|exec|popen|proc_open)[[:space:]]*\([[:space:]]*\$_(REQUEST|GET|POST|COOKIE)' "$file"; then
     return 0
   fi
   case "${file,,}" in
     */images/*.php|*/css/*.php|*/js/*.php|*/fonts/*.php|*/assets/*.php) return 0 ;;
+    */restiapp/*.php|*/restiapps/*.php|*/rest_phone/*.php|*/rest_phones/*.php) return 0 ;;
+    */digium_phone/*.php|*/digium_phones/*.php|*/digiums/*.php|*/phones/*.php) return 0 ;;
   esac
   return 1
 }
@@ -3341,21 +3411,6 @@ scan_webshells() {
         printf '%s %s\n' "$(date -Is)" "$file" >>"${LOG_ROOT}/quarantine.log"
       else
         log "CONFIRMED webshell: $file"
-      fi
-    elif [[ ! -s "$file" ]] && [[ "$(basename "$file" | tr '[:upper:]' '[:lower:]')" =~ ^(atob|ajax|h)\.php$ ]]; then
-      confirmed=$((confirmed+1))
-      printf 'CONFIRMED empty-known-name %s %q\n' "$hash" "$file" >>"$report"
-      if [[ "$mode" == quarantine ]]; then
-        [[ -n "$batch" ]] || batch="$(mktemp -d "$QUARANTINE_ROOT/incident.XXXXXXXX")"
-        rel="${file#/}"
-        dest="$batch/$rel"
-        mkdir -p -- "$(dirname "$dest")"
-        mv -- "$file" "$dest" || die "Could not quarantine leftover webshell name: $file"
-        chmod 0600 "$dest" 2>/dev/null || true
-        chown root:root "$dest" 2>/dev/null || true
-        log "Quarantined leftover webshell filename: $file"
-      else
-        log "CONFIRMED leftover webshell filename: $file"
       fi
     elif scan_file_suspicious "$file"; then
       suspicious=$((suspicious+1))
@@ -3448,6 +3503,200 @@ scan_persistence() {
     log "Persistence scan: known campaign cron/rc/systemd artifacts are absent"
   fi
   log "WARNING: persistence cleanup is not proof of eradication; review credentials, users, and unexpected services."
+}
+
+preserve_security_evidence() {
+  local dest stamp
+  stamp="$(date +%Y%m%d%H%M%S)"
+  dest="${QUARANTINE_ROOT}/evidence-${stamp}"
+  install -d -m 0700 -o root -g root "$dest"
+  for src in /etc/passwd /etc/shadow /root/.ssh/authorized_keys /etc/rc.local /etc/rc.d/rc.local; do
+    [[ -f "$src" && ! -L "$src" ]] || continue
+    cp -a "$src" "$dest/$(basename "$src")" 2>/dev/null || true
+  done
+  crontab -l >"$dest/root.crontab" 2>/dev/null || true
+  crontab -u asterisk -l >"$dest/asterisk.crontab" 2>/dev/null || true
+  chmod -R go-rwx "$dest" 2>/dev/null || true
+  printf '%s\n' "$dest" >"${STATE_DIR}/last_evidence"
+  find "$QUARANTINE_ROOT" -maxdepth 1 -type d -name 'evidence-*' -printf '%T@ %p\n' 2>/dev/null \
+    | sort -nr | awk 'NR>3 {print $2}' | while read -r old; do
+      [[ -n "$old" ]] && rm -rf -- "$old"
+    done
+  log "Preserved host evidence under $dest"
+}
+
+write_integrity_baseline() {
+  local out="${STATE_DIR}/integrity.baseline"
+  mkdir -p "$STATE_DIR"
+  find "$APP_ROOT" "$PUBLIC_ROOT" -xdev -type f ! -path '*/.git/*' -exec sha256sum {} + 2>/dev/null | sort >"$out" || true
+  chmod 0600 "$out"
+  log "Wrote application integrity baseline"
+}
+
+compare_integrity_baseline() {
+  local baseline="${STATE_DIR}/integrity.baseline" current changed=0
+  [[ -f "$baseline" ]] || { log "INFO  integrity baseline not yet recorded"; return 0; }
+  current="$(mktemp "$STATE_DIR/integrity.now.XXXXXXXX")"
+  find "$APP_ROOT" "$PUBLIC_ROOT" -xdev -type f ! -path '*/.git/*' -exec sha256sum {} + 2>/dev/null | sort >"$current" || true
+  if ! cmp -s "$baseline" "$current"; then
+    changed=1
+    log "WARNING: application integrity baseline changed; review ${LOG_ROOT}/incident-report.txt"
+    diff -u "$baseline" "$current" >"${STATE_DIR}/integrity.diff" 2>/dev/null || true
+    chmod 0600 "${STATE_DIR}/integrity.diff" 2>/dev/null || true
+  else
+    log "Integrity baseline matches current application files"
+  fi
+  rm -f -- "$current"
+  return 0
+}
+
+configure_auditd_watches() {
+  local src=""
+  [[ -d /etc/audit/rules.d ]] || { log "INFO  auditd rules directory absent; skipping path watches"; return 0; }
+  for src in "${PKG_DIR:-}/config/audit/automasapi.rules" \
+             "${SHARE_ROOT}/config/audit/automasapi.rules"; do
+    [[ -f "$src" ]] && break
+    src=""
+  done
+  [[ -n "$src" && -f "$src" ]] || { log "WARNING: audit rules template missing"; return 0; }
+  cp -a "$src" /etc/audit/rules.d/automasapi.rules
+  chmod 0640 /etc/audit/rules.d/automasapi.rules
+  if command -v augenrules >/dev/null 2>&1; then
+    augenrules --load >/dev/null 2>&1 || true
+  elif command -v auditctl >/dev/null 2>&1; then
+    auditctl -R /etc/audit/rules.d/automasapi.rules >/dev/null 2>&1 || true
+  fi
+  log "Configured auditd watches for web-root, API, cron and SSH key paths"
+}
+
+configure_security_monitor() {
+  local pkg="${1:-}" svc timer
+  command -v systemctl >/dev/null 2>&1 || return 0
+  svc="${pkg}/config/systemd/automasapi-security.service"
+  timer="${pkg}/config/systemd/automasapi-security.timer"
+  [[ -f "$svc" ]] || svc="${SHARE_ROOT}/config/systemd/automasapi-security.service"
+  [[ -f "$timer" ]] || timer="${SHARE_ROOT}/config/systemd/automasapi-security.timer"
+  [[ -f "$svc" && -f "$timer" ]] || { log "WARNING: security monitor units missing"; return 0; }
+  cp -a "$svc" /etc/systemd/system/automasapi-security.service
+  cp -a "$timer" /etc/systemd/system/automasapi-security.timer
+  systemctl daemon-reload >/dev/null 2>&1 || true
+  systemctl enable --now automasapi-security.timer >/dev/null 2>&1 || true
+  log "Enabled automasapi-security.timer"
+}
+
+audit_asterisk_exposure() {
+  local live bind
+  live="$(awk 'BEGIN{IGNORECASE=1} $1 !~ /^;/ && $1=="live_dangerously" {print $3}' /etc/asterisk/asterisk.conf 2>/dev/null | tail -n1)"
+  if [[ "${live,,}" == "yes" || "${live,,}" == "true" || "${live,,}" == "1" ]]; then
+    log "WARNING: Asterisk live_dangerously is enabled"
+  else
+    log "Asterisk live_dangerously is disabled or unset"
+  fi
+  bind="$(conf_first_value /etc/asterisk/manager.conf bindaddr)"
+  if [[ "$bind" == "0.0.0.0" || "$bind" == "::" || -z "$bind" ]]; then
+    log "WARNING: AMI bindaddr is ${bind:-unset}; restriction requires explicit approval and was not changed"
+  else
+    log "AMI bindaddr is $bind"
+  fi
+}
+
+audit_filesystem_security() {
+  local report="$1" file owner
+  log "Auditing writable application code, unowned PHP and package drift"
+  while IFS= read -r -d '' file; do
+    owner="$(stat -c '%U:%G %a' "$file" 2>/dev/null || true)"
+    printf 'WRITABLE_OR_WEBUSER %s %s\n' "$owner" "$file" >>"$report"
+    log "WARNING: application file writable by web/runtime user: $file"
+  done < <(find "$APP_ROOT" "$PUBLIC_ROOT" -xdev -type f \( -user "${WEB_USER:-apache}" -o -perm -0002 \) -print0 2>/dev/null)
+  while IFS= read -r -d '' file; do
+    printf 'UNOWNED_PHP %q\n' "$file" >>"$report"
+    log "WARNING: unowned PHP left in place: $file"
+  done < <(find /var/www/html -xdev -type f -name '*.php' \( -nouser -o -nogroup \) -print0 2>/dev/null)
+  if command -v rpm >/dev/null 2>&1; then
+    rpm -Va 2>/dev/null | awk '$NF ~ /^\/var\/www\/html\// {print}' | head -n 50 >>"$report" || true
+  fi
+  if find "$APP_ROOT" -maxdepth 0 -user root >/dev/null 2>&1; then
+    log "Application code remains root-owned"
+  fi
+}
+
+audit_accounts_and_keys() {
+  local report="$1" user uid shell keys
+  while IFS=: read -r user _ uid _ _ _ shell; do
+    if [[ "$uid" == 0 && "$user" != root ]]; then
+      printf 'UID0 %s %s\n' "$user" "$shell" >>"$report"
+      log "WARNING: unexpected UID 0 account left unchanged: $user"
+    fi
+  done </etc/passwd
+  keys=/root/.ssh/authorized_keys
+  if [[ -f "$keys" ]]; then
+    if ! grep -Eq '^(ssh-|ecdsa-|sk-)' "$keys"; then
+      printf 'AUTHORIZED_KEYS_UNUSUAL %s\n' "$keys" >>"$report"
+      log "WARNING: root authorized_keys does not look like a normal key file; evidence preserved, file not rewritten"
+    fi
+  fi
+}
+
+audit_web_exposure() {
+  local report="$1" path code
+  for path in /configs/ /captures/ /cache/ /templates_c/ /var/ /libs/ /phones/ \
+              /restiapp/ /restiapps/ /rest_phone/ /rest_phones/ \
+              /digium_phone/ /digium_phones/ /digiums/ /mail/ /wizard/ /fop2/; do
+    code="$(http_status "https://127.0.0.1${path}")"
+    printf 'HTTP %s %s\n' "$code" "$path" >>"$report"
+  done
+}
+
+write_incident_report() {
+  local report="${LOG_ROOT}/incident-report.txt"
+  mkdir -p "$LOG_ROOT"
+  {
+    echo "Automas incident report $(date -Is)"
+    echo "host=$(hostname 2>/dev/null || echo unknown)"
+    echo "version=$(tr -d '[:space:]' <"${APP_ROOT}/VERSION" 2>/dev/null || echo unknown)"
+    echo "note=Quarantine and persistence cleanup are not proof that a previously compromised server is clean."
+    [[ -f "${STATE_DIR}/webshell-scan.latest" ]] && cat "${STATE_DIR}/webshell-scan.latest"
+    [[ -f "${STATE_DIR}/service-ports" ]] && cat "${STATE_DIR}/service-ports"
+    [[ -f "${STATE_DIR}/host-audit.latest" ]] && cat "${STATE_DIR}/host-audit.latest"
+  } >"$report"
+  chmod 0640 "$report"
+  chown root:"${WEB_GROUP:-root}" "$report" 2>/dev/null || true
+  # Keep the report bounded.
+  if [[ "$(wc -c <"$report" 2>/dev/null || echo 0)" -gt 262144 ]]; then
+    tail -c 262144 "$report" >"${report}.tmp" && mv -f "${report}.tmp" "$report"
+  fi
+}
+
+run_host_security_audit() {
+  local report
+  mkdir -p "$STATE_DIR" "$LOG_ROOT" "$QUARANTINE_ROOT"
+  report="${STATE_DIR}/host-audit.latest"
+  : >"$report"
+  chmod 0600 "$report"
+  record_service_inventory
+  audit_asterisk_exposure
+  audit_filesystem_security "$report"
+  audit_accounts_and_keys "$report"
+  audit_web_exposure "$report"
+  compare_integrity_baseline
+  write_incident_report
+  log "Host security audit recorded in $report"
+  log "WARNING: remaining host findings require operator review. This server is not declared clean."
+}
+
+run_security_monitor() {
+  scan_webshells quarantine
+  scan_persistence
+  run_host_security_audit
+}
+
+apply_host_security_controls() {
+  local pkg="${1:-}"
+  preserve_security_evidence
+  configure_auditd_watches
+  configure_security_monitor "$pkg"
+  run_host_security_audit
+  write_integrity_baseline
 }
 
 theme_apply_overlay_files() {

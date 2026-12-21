@@ -113,6 +113,10 @@ deploy_management_files() {
   [[ -f "${PKG_DIR}/config/fail2ban/filter.d/automasapi.conf" ]] && cp -a "${PKG_DIR}/config/fail2ban/filter.d/automasapi.conf" "${SHARE_ROOT}/config/fail2ban/filter.d/automasapi.conf"
   [[ -f "${PKG_DIR}/config/fail2ban/jail.d/automasapi.local" ]] && cp -a "${PKG_DIR}/config/fail2ban/jail.d/automasapi.local" "${SHARE_ROOT}/config/fail2ban/jail.d/automasapi.local"
   [[ -f "${PKG_DIR}/config/logrotate-automasapi" ]] && cp -a "${PKG_DIR}/config/logrotate-automasapi" "${SHARE_ROOT}/config/logrotate-automasapi"
+  mkdir -p "${SHARE_ROOT}/config/audit" "${SHARE_ROOT}/config/systemd"
+  [[ -f "${PKG_DIR}/config/audit/automasapi.rules" ]] && cp -a "${PKG_DIR}/config/audit/automasapi.rules" "${SHARE_ROOT}/config/audit/automasapi.rules"
+  [[ -f "${PKG_DIR}/config/systemd/automasapi-security.service" ]] && cp -a "${PKG_DIR}/config/systemd/automasapi-security.service" "${SHARE_ROOT}/config/systemd/automasapi-security.service"
+  [[ -f "${PKG_DIR}/config/systemd/automasapi-security.timer" ]] && cp -a "${PKG_DIR}/config/systemd/automasapi-security.timer" "${SHARE_ROOT}/config/systemd/automasapi-security.timer"
   [[ -f "${PKG_DIR}/config/theme.conf.example" ]] && mkdir -p "${SHARE_ROOT}/config" && cp -a "${PKG_DIR}/config/theme.conf.example" "${SHARE_ROOT}/config/theme.conf.example"
   if [[ -d "${PKG_DIR}/themes/${THEME_NAME:-automas_issabel}" ]]; then
     mkdir -p "${SHARE_ROOT}/themes"
@@ -233,6 +237,7 @@ activate() {
     rm -rf -- "$(tr -d '[:space:]' <"${STATE_DIR}/webroot-recovery-dir")"
     rm -f -- "${STATE_DIR}/webroot-recovery-dir"
   fi
+  apply_host_security_controls "$PKG_DIR"
   mark_step activated
   log "Activated at https://<PBX_DOMAIN>${PUBLIC_URL_PATH}"
 }

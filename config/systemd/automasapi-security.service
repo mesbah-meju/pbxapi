@@ -1,0 +1,8 @@
+[Unit]
+Description=Automas API lightweight security monitor
+After=network.target httpd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/automasapi-ctl security monitor
+Nice=10
