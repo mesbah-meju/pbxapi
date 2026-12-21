@@ -3,7 +3,7 @@
   "vendor": "Automas Technologies",
   "package_name": "automasapi",
   "version_file": "VERSION",
-  "release": "1.0.1",
+  "release": "1.0.2",
   "release_channel": "stable",
   "changelog_file": "CHANGELOG.md",
   "public_base_url_path": "/pbxapi",

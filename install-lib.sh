@@ -2098,7 +2098,7 @@ theme_package_version() {
   elif [[ -f "${APP_ROOT}/VERSION" ]]; then
     ver="$(tr -d '[:space:]' <"${APP_ROOT}/VERSION")"
   fi
-  printf '%s\n' "${ver:-1.0.1}"
+  printf '%s\n' "${ver:-1.0.2}"
 }
 
 theme_write_overlay() {
@@ -2371,30 +2371,179 @@ theme_preserve_custom_assets() {
   done
 }
 
-theme_copy_files() {
-  local src dest themes_dir
-  src="$(theme_package_dir)" || die "Automas theme package not found"
-  themes_dir="$(detect_issabel_themes_dir)" || die "Issabel themes directory not found"
-  dest="${themes_dir}/${THEME_NAME}"
-  mkdir -p "$(dirname "$dest")" "$STATE_DIR"
-  if [[ -d "$dest" ]]; then
-    log "Adopting existing ${THEME_NAME} in place"
-    theme_ensure_branding_conf
-    theme_migrate_branding_defaults
-    theme_apply_modern_css "$dest"
-    theme_generate_branding "$dest"
-    theme_apply_permissions "$dest"
-    touch "${STATE_DIR}/theme.adopted"
+theme_login_has_form() {
+  local file="$1"
+  [[ -f "$file" ]] || return 1
+  grep -Eq 'name=["'\'']input_pass["'\'']|name=["'\'']input_user["'\'']|name=["'\'']submit_login["'\'']' "$file"
+}
+
+theme_is_reconstructed() {
+  local dir="$1" login
+  login="${dir}/_common/login.tpl"
+  [[ -d "$dir" ]] || return 1
+  if [[ -f "$login" ]] && grep -Eq 'login-screen|_branding\.tpl' "$login"; then
     return 0
   fi
+  if [[ -f "${dir}/branding.php" ]] && grep -Fq 'automas_theme_branding' "${dir}/branding.php"; then
+    if [[ ! -f "${dir}/css/neon-core.css" && ! -f "${dir}/js/neon-login.js" && ! -f "${dir}/content.css" ]]; then
+      return 0
+    fi
+  fi
+  return 1
+}
+
+theme_structure_complete() {
+  local dir="$1"
+  theme_dir_valid "$dir" || return 1
+  theme_is_reconstructed "$dir" && return 1
+  theme_login_has_form "${dir}/_common/login.tpl" || return 1
+  [[ -f "${dir}/css/neon-core.css" || -f "${dir}/content.css" || -f "${dir}/css/bootstrap.css" ]] || return 1
+  [[ -f "${dir}/js/neon-custom.js" || -f "${dir}/js/neon-login.js" || -f "${dir}/themesetup.php" ]] || return 1
+  return 0
+}
+
+theme_detect_native_dir() {
+  local themes_dir current previous theme candidate
+  themes_dir="$(detect_issabel_themes_dir || true)"
+  [[ -n "$themes_dir" ]] || return 1
+  current="$(current_issabel_theme || true)"
+  previous=""
+  [[ -f "${STATE_DIR}/theme.previous" ]] && previous="$(tr -d '[:space:]' <"${STATE_DIR}/theme.previous")"
+  for candidate in "$current" "$previous" tenant elastixneo default blackmin giox; do
+    [[ -n "$candidate" && "$candidate" != "$THEME_NAME" ]] || continue
+    if theme_structure_complete "${themes_dir}/${candidate}"; then
+      printf '%s\n' "${themes_dir}/${candidate}"
+      return 0
+    fi
+  done
+  for theme in "$themes_dir"/*; do
+    [[ -d "$theme" ]] || continue
+    candidate="$(basename "$theme")"
+    [[ "$candidate" != "$THEME_NAME" ]] || continue
+    if theme_structure_complete "$theme"; then
+      printf '%s\n' "$theme"
+      return 0
+    fi
+  done
+  return 1
+}
+
+theme_clone_native() {
+  local dest="$1" src tmp
+  src="$(theme_detect_native_dir)" || return 1
+  tmp="$(mktemp -d)"
+  cp -a "${src}/." "$tmp"/
+  find "$tmp" \( -name desktop.ini -o -name Thumbs.db -o -name '*.psd' \) -delete
+  rm -rf "$dest"
   mkdir -p "$dest"
-  cp -a "$src"/. "$dest"/
-  find "$dest" \( -name desktop.ini -o -name Thumbs.db -o -name '*.psd' \) -delete
+  cp -a "${tmp}/." "$dest"/
+  rm -rf "$tmp"
+  printf '%s\n' "$(basename "$src")" >"${STATE_DIR}/theme.native_source"
+  log "Created ${THEME_NAME} from native Issabel theme $(basename "$src")"
+}
+
+theme_apply_overlay_files() {
+  local dest="$1"
   theme_ensure_branding_conf
   theme_migrate_branding_defaults
   theme_apply_modern_css "$dest"
   theme_generate_branding "$dest"
   theme_apply_permissions "$dest"
+}
+
+theme_copy_files() {
+  local dest themes_dir
+  theme_package_dir >/dev/null || die "Automas theme package not found"
+  themes_dir="$(detect_issabel_themes_dir)" || die "Issabel themes directory not found"
+  dest="${themes_dir}/${THEME_NAME}"
+  mkdir -p "$(dirname "$dest")" "$STATE_DIR"
+  if [[ -d "$dest" ]] && theme_structure_complete "$dest"; then
+    log "Adopting existing ${THEME_NAME} in place"
+    theme_apply_overlay_files "$dest"
+    touch "${STATE_DIR}/theme.adopted"
+    return 0
+  fi
+  if [[ -d "$dest" ]] && theme_is_reconstructed "$dest"; then
+    log "Replacing incomplete packaged ${THEME_NAME} with the native Issabel theme structure"
+  elif [[ -d "$dest" ]]; then
+    log "Existing ${THEME_NAME} is incomplete; rebuilding it from the native Issabel theme"
+  fi
+  if ! theme_clone_native "$dest"; then
+    log "WARNING: no complete native Issabel theme was found; Automas theme was not installed"
+    return 1
+  fi
+  rm -f "${STATE_DIR}/theme.adopted"
+  theme_apply_overlay_files "$dest"
+}
+
+theme_fetch_login() {
+  local url="$1" body_file="$2"
+  if command -v curl >/dev/null 2>&1; then
+    curl -k -L -sS -o "$body_file" -w '%{http_code}' --max-time 15 "$url" 2>/dev/null || true
+    return 0
+  fi
+  if [[ -n "${PHP_BIN:-}" ]] || PHP_BIN="$(command -v php || true)"; then
+    "$PHP_BIN" -r '
+      $url = $argv[1];
+      $out = $argv[2];
+      $ctx = stream_context_create(array(
+        "http" => array("timeout" => 15, "ignore_errors" => true, "follow_location" => 1),
+        "ssl" => array("verify_peer" => false, "verify_peer_name" => false)
+      ));
+      $body = @file_get_contents($url, false, $ctx);
+      if ($body === false) { $body = ""; }
+      file_put_contents($out, $body);
+      $code = 0;
+      if (!empty($http_response_header[0]) && preg_match("/\\s(\\d{3})\\s/", $http_response_header[0], $m)) {
+        $code = $m[1];
+      }
+      echo $code;
+    ' "$url" "$body_file" 2>/dev/null || true
+    return 0
+  fi
+  echo "000"
+}
+
+theme_login_page_ok() {
+  local url code body_file saw_server_error=0
+  body_file="$(mktemp)"
+  for url in \
+    "http://127.0.0.1/index.php" \
+    "https://127.0.0.1/index.php" \
+    "http://localhost/index.php" \
+    "https://localhost/index.php"
+  do
+    : >"$body_file"
+    code="$(theme_fetch_login "$url" "$body_file")"
+    if [[ "$code" == "500" ]]; then
+      saw_server_error=1
+      continue
+    fi
+    if [[ "$code" == "200" || "$code" == "301" || "$code" == "302" ]]; then
+      if grep -Eq 'name=["'\'']input_pass["'\'']|name=["'\'']input_user["'\'']|name=["'\'']submit_login["'\'']' "$body_file"; then
+        rm -f "$body_file"
+        return 0
+      fi
+    fi
+  done
+  rm -f "$body_file"
+  [[ "$saw_server_error" -eq 0 ]] || return 1
+  return 1
+}
+
+theme_recover_failed_activation() {
+  local previous native
+  previous=""
+  [[ -f "${STATE_DIR}/theme.previous" ]] && previous="$(tr -d '[:space:]' <"${STATE_DIR}/theme.previous")"
+  if [[ -z "$previous" || "$previous" == "$THEME_NAME" ]]; then
+    native="$(theme_detect_native_dir || true)"
+    previous="$(basename "${native:-tenant}")"
+  fi
+  [[ -n "$previous" ]] || previous="tenant"
+  set_issabel_theme "$previous"
+  theme_clear_caches
+  theme_favicon_remove_conf
+  log "WARNING: restored Issabel theme ${previous} after Automas theme login validation failed"
 }
 
 theme_record_previous() {
@@ -2417,13 +2566,20 @@ theme_install() {
   touch "${STATE_DIR}/theme.managed"
   THEME_ACTIVATE=1
   theme_record_previous
-  theme_copy_files
+  if ! theme_copy_files; then
+    log "WARNING: Automas theme install skipped; existing Issabel theme ${current} was preserved"
+    return 0
+  fi
   dest="${themes_dir}/${THEME_NAME}"
   set_issabel_theme "$THEME_NAME"
   theme_clear_caches
   mkdir -p "$STATE_DIR"
   touch "${STATE_DIR}/theme.managed"
   printf '%s\n' "$themes_dir" >"${STATE_DIR}/theme.dir"
+  if ! theme_login_page_ok; then
+    theme_recover_failed_activation
+    return 0
+  fi
   log "Activated theme ${THEME_NAME} in ${dest} (previous: ${current})"
 }
 
@@ -2435,13 +2591,21 @@ theme_update() {
   [[ -d "$dest" ]] || die "Automas theme directory is not installed"
   mkdir -p "$STATE_DIR"
   touch "${STATE_DIR}/theme.managed"
-  theme_copy_files
+  if ! theme_copy_files; then
+    log "WARNING: Automas theme update skipped; existing Issabel theme ${current} was preserved"
+    return 0
+  fi
   if [[ "$current" == "$THEME_NAME" ]]; then
     set_issabel_theme "$THEME_NAME"
+    theme_clear_caches
+    if ! theme_login_page_ok; then
+      theme_recover_failed_activation
+      return 0
+    fi
   else
     log "Preserving current Issabel theme preference: ${current}"
+    theme_clear_caches
   fi
-  theme_clear_caches
   mkdir -p "$STATE_DIR"
   touch "${STATE_DIR}/theme.managed"
   log "Updated managed theme styling in ${dest}; login templates and existing credentials were preserved"

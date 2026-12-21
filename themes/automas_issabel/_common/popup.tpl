@@ -1,4 +1,4 @@
-{include file="_branding.tpl"}
+{include file="_common/_branding.tpl"}
 <!DOCTYPE html>
 <html lang="en">
 <head>

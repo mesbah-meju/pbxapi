@@ -1,5 +1,15 @@
 # Automas API changelog
 
+## 1.0.2 — 2026-12-21
+
+Stable update for Issabel 5.
+
+- Fresh theme installs copy the detected native Issabel theme instead of the reconstructed Automas templates and PHP helpers.
+- Automas CSS, logos, favicon, and the password visibility toggle are applied to that native structure.
+- Updates rebuild incomplete packaged themes from earlier releases and leave complete adopted themes unchanged.
+- Packaged Smarty templates include `_common/_branding.tpl` with the theme-root path.
+- After theme activation the installer checks the Issabel login page and restores the previous working theme if the page returns HTTP 500 or has no login form. API and PBX services stay in place.
+
 ## 1.0.1 — 2026-12-21
 
 Stable update for Issabel 5.
