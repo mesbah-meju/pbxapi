@@ -41,9 +41,10 @@ jobs:
         run: |
           set -euo pipefail
           ARCHIVE="dist/automasapi-v${{ steps.ver.outputs.version }}.tar.gz"
-          tar -tzf "$ARCHIVE" | grep -q 'config/fail2ban/filter.d/automasapi.conf'
-          tar -tzf "$ARCHIVE" | grep -q 'checksums.sha256'
-          if tar -tzf "$ARCHIVE" | grep -Eq '(^|/)config/automasapi\.conf$'; then
+          tar -tzf "$ARCHIVE" > dist/archive-list.txt
+          grep -F 'config/fail2ban/filter.d/automasapi.conf' dist/archive-list.txt >/dev/null
+          grep -F 'checksums.sha256' dist/archive-list.txt >/dev/null
+          if grep -Eq '(^|/)config/automasapi\.conf$' dist/archive-list.txt; then
             echo "Live config/automasapi.conf must not be packaged" >&2
             exit 1
           fi
