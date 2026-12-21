@@ -4,12 +4,13 @@
 
 - File: `VERSION` (single line, no `v` prefix)
 - File: `BUILD` (corrected rebuild number for the same application version)
-- Git tags: `v` + VERSION + `-build.` + BUILD (example: `v1.0.2-build.2`)
-- Archive name: `automasapi-v1.0.2-build.2.tar.gz`
+- Git tags: `v` + VERSION + `-build.` + BUILD (example: `v1.0.2-build.3`)
+- Archive name: `automasapi-v1.0.2-build.3.tar.gz`
 - Changelog: `CHANGELOG.md`
 
-Current stable release: **1.0.2 build 2**  
+Current stable release: **1.0.2 build 3**  
 Original 1.0.2 archive: **v1.0.2** (preserved)  
+Previous corrected archive: **v1.0.2-build.2** (preserved)  
 Previous release: **1.0.1**
 
 ## Maintainer checklist

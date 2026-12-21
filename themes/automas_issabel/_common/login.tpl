@@ -6,7 +6,7 @@
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="referrer" content="same-origin">
-    <title>{$AUTOMAS_COMPANY_NAME|escape} — {$PAGE_NAME|escape}</title>
+    <title>{$AUTOMAS_PRODUCT_NAME|escape} — {$PAGE_NAME|escape}</title>
     <link rel="icon" href="{$WEBPATH}themes/{$THEMENAME}/{$AUTOMAS_FAVICON|escape}" type="image/x-icon">
     <link rel="shortcut icon" href="{$WEBPATH}themes/{$THEMENAME}/{$AUTOMAS_FAVICON|escape}">
     <link rel="stylesheet" href="{$WEBPATH}themes/{$THEMENAME}/css/branding.css">
@@ -28,7 +28,7 @@
     <main class="login-panel">
         <p class="login-kicker">Administration console</p>
         <h1>Sign in</h1>
-        <p class="login-lead">Use your Issabel administrator account to continue.</p>
+        <p class="login-lead">{$AUTOMAS_LOGIN_TEXT|escape}</p>
         {if !empty($LOGIN_INCORRECT)}
             <div class="form-login-error" role="alert">{$LOGIN_INCORRECT|escape}</div>
         {/if}
@@ -48,8 +48,11 @@
     <footer class="login-meta">
         <a href="{$AUTOMAS_WEBSITE|escape}" rel="noopener noreferrer" target="_blank">{$AUTOMAS_COMPANY_NAME|escape}</a>
         <span>© {$AUTOMAS_COPYRIGHT_YEAR|escape}</span>
+        <span>{$AUTOMAS_COMPANY_NAME|escape} · <a href="http://www.issabel.org" rel="noopener noreferrer" target="_blank">Issabel</a> {$ISSABEL_LICENSED} <a href="http://www.opensource.org/licenses/gpl-license.php" rel="noopener noreferrer" target="_blank">GPL</a>. 2006 - {$currentyear}.</span>
     </footer>
 </div>
+<div id="automas-branding" hidden data-product="{$AUTOMAS_PRODUCT_NAME|escape}" data-company="{$AUTOMAS_COMPANY_NAME|escape}" data-about="{$AUTOMAS_ABOUT_LABEL|escape}" data-password="{$AUTOMAS_PASSWORD_LABEL|escape}" data-website="{$AUTOMAS_WEBSITE_LABEL|escape}" data-dashboard="{$AUTOMAS_DASHBOARD_HEADING|escape}" data-login="{$AUTOMAS_LOGIN_TEXT|escape}"></div>
 <script src="{$WEBPATH}themes/{$THEMENAME}/js/theme.js"></script>
+<script src="{$WEBPATH}themes/{$THEMENAME}/js/automas-branding.js"></script>
 </body>
 </html>

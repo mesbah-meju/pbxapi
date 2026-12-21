@@ -50,7 +50,6 @@ function themeSetup(&$smarty, $selectedMenu, $pdbACL, $pACL, $idUser)
         unset($tempMenulist);
     }
 
-    $branding = automas_theme_branding();
     $smarty->assign('arrMainMenu', $arrMainMenu);
     $smarty->assign('LANG', $lang);
     $smarty->assign(array(
@@ -74,15 +73,8 @@ function themeSetup(&$smarty, $selectedMenu, $pdbACL, $pACL, $idUser)
         'SHORTCUT' => loadShortcut($pdbACL, $idUser, $smarty),
         'BREADCRUMB' => setBreadcrumb($arrMainMenu, $selectedMenu),
         'NOTIFICATIONS' => loadSystemNotifications($pdbACL, $idUser),
-        'AUTOMAS_COMPANY_NAME' => $branding['company_name'],
-        'AUTOMAS_PRODUCT_NAME' => $branding['product_name'],
-        'AUTOMAS_WEBSITE' => $branding['website'],
-        'AUTOMAS_LOGO_LOGIN' => $branding['logo_login'],
-        'AUTOMAS_LOGO_SIDEBAR' => $branding['logo_sidebar'],
-        'AUTOMAS_FAVICON' => $branding['favicon'],
-        'AUTOMAS_COPYRIGHT_YEAR' => $branding['copyright_year'],
-        'AUTOMAS_COLOR_PRIMARY' => $branding['color_primary'],
     ));
+    automas_theme_apply_smarty_branding($smarty);
 }
 
 function setIcon($idMenu)

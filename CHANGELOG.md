@@ -13,6 +13,8 @@ Stable update for Issabel 5.
 - Confirmed malicious `atob.php` files are quarantined outside the web root. Suspicious files are never executed, and unconfirmed files are left in place.
 - After a validated Automas activation, unused public themes including `tenant` are removed. One recoverable native theme is kept outside the web root.
 - Corrected build 2 keeps application version 1.0.2, archives the native theme before activation so automatic recovery can restore a complete copy, and makes API health checks validate a real PHP route instead of the static landing page.
+- Remaining user-visible theme text now uses Automas PBX and Automas Technologies from `/etc/automasapi/theme.conf`, including login text, browser titles, headers, footers, dashboard headings, and theme-related messages. Install and update apply those branding corrections without changing Issabel source, translation keys, internal identifiers, or GPL attribution.
+- Corrected build 3 keeps application version 1.0.2 and publishes those remaining branding corrections under a distinct archive and checksum. The original `v1.0.2` and `v1.0.2-build.2` archives stay unchanged.
 
 ## 1.0.1 — 2026-12-21
 

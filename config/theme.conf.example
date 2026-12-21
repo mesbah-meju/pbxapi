@@ -5,6 +5,11 @@
 company_name=Automas Technologies
 product_name=Automas PBX
 website=https://www.automas.com.bd/
+login_text=Sign in to Automas PBX
+about_label=About Automas PBX
+password_label=Change Automas PBX Password
+website_label=Automas Technologies
+dashboard_heading=Automas PBX
 logo_login=images/issabel_logo_mini.png
 logo_sidebar=images/issabel_logo_mini2.png
 favicon=favicon.ico

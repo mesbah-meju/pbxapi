@@ -116,7 +116,7 @@ function removeNeoDisplayOnMouseOver(ref){ $(ref).find('div').removeClass('neo-d
     <button type="button" class="header-menu-toggle sidebar-mobile-toggle" aria-label="Open menu"><i class="entypo-menu"></i></button>
     <div class="app-header-copy">
         <span class="app-header-kicker">{$AUTOMAS_COMPANY_NAME|escape}</span>
-        <strong class="app-header-title">{$AUTOMAS_PRODUCT_NAME|escape}</strong>
+        <strong class="app-header-title">{$AUTOMAS_DASHBOARD_HEADING|escape}</strong>
     </div>
     <ul class="user-info">
         <li id="header_notification_bar" class="dropdown notifications">

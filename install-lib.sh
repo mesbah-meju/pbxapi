@@ -2103,6 +2103,25 @@ theme_migrate_branding_defaults() {
   theme_replace_branding_default color_border "#d7dee6" "#d5deea"
 }
 
+theme_ensure_branding_key() {
+  local key="$1" value="$2"
+  [[ -f "$THEME_CONF" ]] || return 0
+  if ! grep -q "^${key}=" "$THEME_CONF"; then
+    printf '%s=%s\n' "$key" "$value" >>"$THEME_CONF"
+  fi
+}
+
+theme_ensure_branding_keys() {
+  theme_ensure_branding_key company_name "Automas Technologies"
+  theme_ensure_branding_key product_name "Automas PBX"
+  theme_ensure_branding_key website "https://www.automas.com.bd/"
+  theme_ensure_branding_key login_text "Sign in to Automas PBX"
+  theme_ensure_branding_key about_label "About Automas PBX"
+  theme_ensure_branding_key password_label "Change Automas PBX Password"
+  theme_ensure_branding_key website_label "Automas Technologies"
+  theme_ensure_branding_key dashboard_heading "Automas PBX"
+}
+
 theme_ensure_branding_conf() {
   mkdir -p "$CONFIG_ROOT"
   if [[ ! -f "$THEME_CONF" ]]; then
@@ -2115,6 +2134,11 @@ theme_ensure_branding_conf() {
 company_name=Automas Technologies
 product_name=Automas PBX
 website=https://www.automas.com.bd/
+login_text=Sign in to Automas PBX
+about_label=About Automas PBX
+password_label=Change Automas PBX Password
+website_label=Automas Technologies
+dashboard_heading=Automas PBX
 logo_login=images/issabel_logo_mini.png
 logo_sidebar=images/issabel_logo_mini2.png
 favicon=favicon.ico
@@ -2132,6 +2156,7 @@ color_success=#047857
 EOF
     fi
   fi
+  theme_ensure_branding_keys
 }
 
 theme_generate_branding() {
@@ -2400,7 +2425,7 @@ theme_backup_managed_css() {
   tmp="$(mktemp -d)"
   mkdir -p "${tmp}/css"
   local rel
-  for rel in css/automas-modern.css css/overrides.css css/theme.css css/purple.css css/purple-login.css css/branding.css js/automas-login.js js/theme.js js/neon-custom.js favicon.ico .htaccess .automas-theme-version; do
+  for rel in css/automas-modern.css css/overrides.css css/theme.css css/purple.css css/purple-login.css css/branding.css js/automas-login.js js/automas-branding.js js/theme.js js/neon-custom.js branding.php generate-branding.php branding.conf favicon.ico .htaccess .automas-theme-version; do
     if [[ -f "${theme_dir}/${rel}" ]]; then
       mkdir -p "${tmp}/$(dirname "$rel")"
       cp -a "${theme_dir}/${rel}" "${tmp}/${rel}"
@@ -2436,8 +2461,13 @@ theme_is_reconstructed() {
   local dir="$1" login
   login="${dir}/_common/login.tpl"
   [[ -d "$dir" ]] || return 1
-  if [[ -f "$login" ]] && grep -Eq 'login-screen|_branding\.tpl' "$login"; then
+  if [[ -f "$login" ]] && grep -Eq 'login-screen' "$login"; then
     return 0
+  fi
+  if [[ -f "$login" ]] && grep -Fq '_branding.tpl' "$login"; then
+    if [[ ! -f "${dir}/css/neon-core.css" && ! -f "${dir}/js/neon-login.js" && ! -f "${dir}/content.css" ]]; then
+      return 0
+    fi
   fi
   if [[ -f "${dir}/branding.php" ]] && grep -Fq 'automas_theme_branding' "${dir}/branding.php"; then
     if [[ ! -f "${dir}/css/neon-core.css" && ! -f "${dir}/js/neon-login.js" && ! -f "${dir}/content.css" ]]; then
@@ -2532,25 +2562,41 @@ theme_branding_value() {
   printf '%s\n' "${value:-$fallback}"
 }
 
+theme_copy_branding_helpers() {
+  local dest="$1" src rel
+  src="$(theme_package_dir || true)"
+  [[ -n "$src" && -d "$dest" ]] || return 0
+  for rel in branding.php generate-branding.php branding.conf js/automas-branding.js; do
+    if [[ -f "${src}/${rel}" ]]; then
+      mkdir -p "${dest}/$(dirname "$rel")"
+      cp -a "${src}/${rel}" "${dest}/${rel}"
+    fi
+  done
+}
+
 theme_apply_native_branding() {
-  local dest="$1" php_bin tmp company product
+  local dest="$1" php_bin tmp
   [[ -d "$dest" ]] || return 0
   php_bin="${PHP_BIN:-}"
   [[ -n "$php_bin" ]] || php_bin="$(command -v php || true)"
   [[ -n "$php_bin" ]] || return 0
-  company="$(theme_branding_value company_name "Automas Technologies")"
-  product="$(theme_branding_value product_name "Automas PBX")"
+  [[ -f "${dest}/branding.php" ]] || return 0
   tmp="$(mktemp)"
   cat >"$tmp" <<'PHP'
 <?php
 $dest = $argv[1];
-$company = $argv[2];
-$product = $argv[3];
-$companyHtml = htmlspecialchars($company, ENT_QUOTES, 'UTF-8');
-$productHtml = htmlspecialchars($product, ENT_QUOTES, 'UTF-8');
+require_once $dest . '/branding.php';
+$branding = automas_theme_branding();
+$companyHtml = htmlspecialchars($branding['company_name'], ENT_QUOTES, 'UTF-8');
+$productHtml = htmlspecialchars($branding['product_name'], ENT_QUOTES, 'UTF-8');
 $gpl = '<a href="http://www.issabel.org" style="text-decoration: none;" target="_blank">Issabel</a> {$ISSABEL_LICENSED} <a href="http://www.opensource.org/licenses/gpl-license.php" style="text-decoration: none;" target="_blank">GPL</a>. 2006 - {$currentyear}.';
-$favicon = '    <link rel="icon" href="{$WEBPATH}themes/{$THEMENAME}/favicon.ico" type="image/x-icon">' . "\n"
-    . '    <link rel="shortcut icon" href="{$WEBPATH}themes/{$THEMENAME}/favicon.ico">';
+$favicon = '    <link rel="icon" href="{$WEBPATH}themes/{$THEMENAME}/{$AUTOMAS_FAVICON}" type="image/x-icon">' . "\n"
+    . '    <link rel="shortcut icon" href="{$WEBPATH}themes/{$THEMENAME}/{$AUTOMAS_FAVICON}">';
+$include = '{include file="_common/_branding.tpl"}';
+$payload = '<div id="automas-branding" hidden data-product="{$AUTOMAS_PRODUCT_NAME}" data-company="{$AUTOMAS_COMPANY_NAME}" data-about="{$AUTOMAS_ABOUT_LABEL}" data-password="{$AUTOMAS_PASSWORD_LABEL}" data-website="{$AUTOMAS_WEBSITE_LABEL}" data-dashboard="{$AUTOMAS_DASHBOARD_HEADING}" data-login="{$AUTOMAS_LOGIN_TEXT}"></div>';
+$script = '<script src="{$WEBPATH}themes/{$THEMENAME}/js/automas-branding.js"></script>';
+$loginLogo = '<img src="{$WEBPATH}themes/{$THEMENAME}/{$AUTOMAS_LOGO_LOGIN}" alt="{$AUTOMAS_COMPANY_NAME}" />';
+$sidebarLogo = '<img src="{$WEBPATH}themes/{$THEMENAME}/{$AUTOMAS_LOGO_SIDEBAR}" width="120" alt="{$AUTOMAS_COMPANY_NAME}" />';
 
 function automas_write($path, $text) {
     if (file_put_contents($path, $text) === false) {
@@ -2559,12 +2605,27 @@ function automas_write($path, $text) {
     }
 }
 
+function automas_ensure_include($html, $include) {
+    if (strpos($html, '_branding.tpl') !== false) {
+        return $html;
+    }
+    return $include . "\n" . $html;
+}
+
 function automas_ensure_favicon($html, $favicon) {
+    $html = preg_replace(
+        '/href="\{\$WEBPATH\}themes\/\{\$THEMENAME\}\/favicon\.ico"/i',
+        'href="{$WEBPATH}themes/{$THEMENAME}/{$AUTOMAS_FAVICON}"',
+        $html
+    );
     if (stripos($html, 'rel="icon"') !== false || stripos($html, "rel='icon'") !== false) {
         return $html;
     }
     if (stripos($html, '</head>') !== false) {
         return preg_replace('/<\/head>/i', $favicon . "\n</head>", $html, 1);
+    }
+    if (stripos($html, '<head>') !== false) {
+        return preg_replace('/<head>/i', "<head>\n" . $favicon, $html, 1);
     }
     return $html;
 }
@@ -2576,15 +2637,24 @@ function automas_visible_gpl($html) {
     if (preg_match('/login-bottom-links[\s\S]*gpl-license\.php/i', $html)) {
         return true;
     }
+    if (preg_match('/login-meta[\s\S]*gpl-license\.php/i', $html)) {
+        return true;
+    }
     return false;
 }
 
 function automas_ensure_gpl($html, $gpl, $companyHtml) {
+    $prefix = '{$AUTOMAS_COMPANY_NAME}';
     if (automas_visible_gpl($html)) {
-        if (!preg_match('/' . preg_quote($companyHtml, '/') . '\s*·\s*<a href="http:\/\/www\.issabel\.org"/i', $html)) {
+        $html = preg_replace(
+            '/(?:\{\$AUTOMAS_COMPANY_NAME\}|' . preg_quote($companyHtml, '/') . '|Automas Technologies)\s*·\s*(<a href="http:\/\/www\.issabel\.org")/i',
+            $prefix . ' · $1',
+            $html
+        );
+        if (!preg_match('/\{\$AUTOMAS_COMPANY_NAME\}\s*·\s*<a href="http:\/\/www\.issabel\.org"/i', $html)) {
             $html = preg_replace(
                 '/(<a href="http:\/\/www\.issabel\.org"[^>]*>Issabel<\/a>)/i',
-                $companyHtml . ' · $1',
+                $prefix . ' · $1',
                 $html,
                 1
             );
@@ -2592,15 +2662,57 @@ function automas_ensure_gpl($html, $gpl, $companyHtml) {
         return $html;
     }
     if (stripos($html, '</footer>') !== false) {
-        return preg_replace('/<\/footer>/i', '            ' . $companyHtml . ' · ' . $gpl . "\n        </footer>", $html, 1);
+        return preg_replace('/<\/footer>/i', '            ' . $prefix . ' · ' . $gpl . "\n        </footer>", $html, 1);
     }
     if (strpos($html, 'login-bottom-links') !== false) {
         return preg_replace(
             '/(<div class="login-bottom-links">)(.*?)(<\/div>)/is',
-            '$1' . "\n\t\t\t\t" . $companyHtml . ' · ' . $gpl . "\n\t\t\t$3",
+            '$1' . "\n\t\t\t\t" . $prefix . ' · ' . $gpl . "\n\t\t\t$3",
             $html,
             1
         );
+    }
+    if (strpos($html, 'login-meta') !== false) {
+        return preg_replace(
+            '/(<footer class="login-meta">)(.*?)(<\/footer>)/is',
+            '$1$2' . "\n        <span>" . $prefix . ' · ' . $gpl . "</span>\n    $3",
+            $html,
+            1
+        );
+    }
+    return $html;
+}
+
+function automas_ensure_payload($html, $payload, $script) {
+    if (strpos($html, 'id="automas-branding"') === false && strpos($html, "id='automas-branding'") === false) {
+        if (stripos($html, '</body>') !== false) {
+            $html = preg_replace('/<\/body>/i', $payload . "\n" . $script . "\n</body>", $html, 1);
+        } else {
+            $html .= "\n" . $payload . "\n" . $script . "\n";
+        }
+    } elseif (strpos($html, 'js/automas-branding.js') === false) {
+        if (stripos($html, '</body>') !== false) {
+            $html = preg_replace('/<\/body>/i', $script . "\n</body>", $html, 1);
+        } else {
+            $html .= "\n" . $script . "\n";
+        }
+    }
+    return $html;
+}
+
+function automas_brand_login_text($html) {
+    $lead = '<p class="description">{$AUTOMAS_LOGIN_TEXT}</p>';
+    if (preg_match('/<p class="description">.*?<\/p>/is', $html)) {
+        return preg_replace('/<p class="description">.*?<\/p>/is', $lead, $html, 1);
+    }
+    if (strpos($html, 'AUTOMAS_LOGIN_TEXT') !== false) {
+        return $html;
+    }
+    if (preg_match('/<img[^>]+AUTOMAS_LOGO_LOGIN[^>]*>/i', $html)) {
+        return preg_replace('/(<img[^>]+AUTOMAS_LOGO_LOGIN[^>]*>)/i', '$1' . "\n\t\t\t" . $lead, $html, 1);
+    }
+    if (strpos($html, 'login-header') !== false) {
+        return preg_replace('/(<div class="login-content">)/', '$1' . "\n\n\t\t\t" . $lead, $html, 1);
     }
     return $html;
 }
@@ -2610,72 +2722,138 @@ if (is_file($login)) {
     $html = file_get_contents($login);
     $html = preg_replace('#\s*<script[^>]+lottie\.min\.js[^>]*>\s*</script>#i', '', $html);
     $html = preg_replace('/\$\(document\)\.ready\(function\(\)\s*\{\s*var anim;.*?anim\.setSpeed\([^)]*\);\s*\}\);/s', '', $html);
-    $logo = '<img src="{$WEBPATH}themes/{$THEMENAME}/images/issabel_logo_mini.png" alt="' . $companyHtml . '" />';
     $replaced = preg_replace(
         '/(?:<!--\s*img[^>]*issabel_logo_mini\.png[^>]*>\s*)?<div id=[\'"]animIssabel[\'"][^>]*>\s*<\/div>/i',
-        $logo,
+        $loginLogo,
         $html,
         1,
         $count
     );
     if ($count > 0) {
         $html = $replaced;
-    } elseif (strpos($html, 'images/issabel_logo_mini.png') === false && strpos($html, 'login-header') !== false) {
+    } elseif (strpos($html, 'AUTOMAS_LOGO_LOGIN') === false && strpos($html, 'images/issabel_logo_mini.png') === false && strpos($html, 'login-header') !== false) {
         $html = preg_replace(
             '/(<div class="login-content">)/',
-            '$1' . "\n\n\t\t\t" . $logo,
+            '$1' . "\n\n\t\t\t" . $loginLogo,
             $html,
             1
         );
     }
-    $html = preg_replace('/<title>.*?<\/title>/is', '<title>' . $companyHtml . ' - {$PAGE_NAME}</title>', $html, 1);
-    $html = preg_replace('/content="Issabel Admin"/i', 'content="' . $companyHtml . '"', $html);
-    $html = preg_replace('/alt="Issabel logo"/i', 'alt="' . $companyHtml . '"', $html);
+    $html = str_replace('images/issabel_logo_mini.png', '{$AUTOMAS_LOGO_LOGIN}', $html);
+    $html = preg_replace('/<title>.*?<\/title>/is', '<title>{$AUTOMAS_PRODUCT_NAME} - {$PAGE_NAME}</title>', $html, 1);
+    $html = preg_replace('/content="Issabel Admin"/i', 'content="{$AUTOMAS_PRODUCT_NAME}"', $html);
+    $html = preg_replace('/content="' . preg_quote($companyHtml, '/') . '"/i', 'content="{$AUTOMAS_PRODUCT_NAME}"', $html);
+    $html = preg_replace('/alt="Issabel logo"/i', 'alt="{$AUTOMAS_COMPANY_NAME}"', $html);
+    $html = preg_replace('/alt="' . preg_quote($companyHtml, '/') . '"/i', 'alt="{$AUTOMAS_COMPANY_NAME}"', $html);
+    $html = automas_brand_login_text($html);
+    $html = automas_ensure_include($html, $include);
     $html = automas_ensure_favicon($html, $favicon);
     $html = automas_ensure_gpl($html, $gpl, $companyHtml);
+    $html = automas_ensure_payload($html, $payload, $script);
     automas_write($login, $html);
 }
 
 $index = $dest . '/_common/index.tpl';
 if (is_file($index)) {
     $html = file_get_contents($index);
-    $html = preg_replace('/<title>.*?<\/title>/is', '<title>' . $productHtml . ' | ' . $companyHtml . '</title>', $html, 1);
+    $html = preg_replace('/<title>.*?<\/title>/is', '<title>{$AUTOMAS_DASHBOARD_HEADING} | {$AUTOMAS_COMPANY_NAME}</title>', $html, 1);
+    $html = automas_ensure_include($html, $include);
     $html = automas_ensure_favicon($html, $favicon);
     $html = automas_ensure_gpl($html, $gpl, $companyHtml);
+    $html = automas_ensure_payload($html, $payload, $script);
     automas_write($index, $html);
 }
 
-foreach (array('/_common/popup.tpl', '/_common/help.tpl') as $rel) {
-    $path = $dest . $rel;
-    if (!is_file($path)) {
-        continue;
+$popup = $dest . '/_common/popup.tpl';
+if (is_file($popup)) {
+    $html = file_get_contents($popup);
+    if (preg_match('/<title>\s*(Issabel|Automas Technologies|' . preg_quote($companyHtml, '/') . '|' . preg_quote($productHtml, '/') . '|[^<{][^<]*)\s*<\/title>/i', $html)
+        && strpos($html, '{$titulo}') === false) {
+        $html = preg_replace('/<title>.*?<\/title>/is', '<title>{$AUTOMAS_PRODUCT_NAME}</title>', $html, 1);
     }
-    $html = file_get_contents($path);
-    $html = preg_replace('/<title>.*?<\/title>/is', '<title>' . $companyHtml . '</title>', $html, 1);
+    $html = automas_ensure_include($html, $include);
     $html = automas_ensure_favicon($html, $favicon);
-    automas_write($path, $html);
+    automas_write($popup, $html);
+}
+
+$help = $dest . '/_common/help.tpl';
+if (is_file($help)) {
+    $html = file_get_contents($help);
+    if (preg_match('/<title>\s*Issabel\s*<\/title>/i', $html)) {
+        $html = preg_replace('/<title>.*?<\/title>/is', '<title>{$AUTOMAS_PRODUCT_NAME}</title>', $html, 1);
+        $html = automas_ensure_include($html, $include);
+    }
+    automas_write($help, $html);
 }
 
 $menu = $dest . '/_common/_menu.tpl';
 if (is_file($menu)) {
     $html = file_get_contents($menu);
+    $html = str_replace('images/issabel_logo_mini2.png', '{$AUTOMAS_LOGO_SIDEBAR}', $html);
     $html = preg_replace(
-        '/(<img src="\{\$WEBPATH\}themes\/\{\$THEMENAME\}\/images\/issabel_logo_mini2\.png"[^>]*alt=")[^"]*(")/i',
-        '$1' . $companyHtml . '$2',
+        '/(<img src="\{\$WEBPATH\}themes\/\{\$THEMENAME\}\/\{\$AUTOMAS_LOGO_SIDEBAR\}"[^>]*alt=")[^"]*(")/i',
+        '$1{$AUTOMAS_COMPANY_NAME}$2',
         $html
     );
-    if (strpos($html, 'images/issabel_logo_mini2.png') === false && strpos($html, 'class="logo"') !== false) {
+    $html = preg_replace(
+        '/(<img src="\{\$WEBPATH\}themes\/\{\$THEMENAME\}\/\{\$AUTOMAS_LOGO_SIDEBAR\}"(?![^>]*\balt=)[^>]*)(\s*\/?)>/i',
+        '$1 alt="{$AUTOMAS_COMPANY_NAME}"$2>',
+        $html
+    );
+    $html = preg_replace(
+        '/(<img src="\{\$WEBPATH\}themes\/\{\$THEMENAME\}\/\{\$AUTOMAS_LOGO_SIDEBAR\}"[^>]*alt=")(")/i',
+        '$1{$AUTOMAS_COMPANY_NAME}$2',
+        $html
+    );
+    if (strpos($html, 'AUTOMAS_LOGO_SIDEBAR') === false && strpos($html, 'class="logo"') !== false) {
         $html = preg_replace(
             '/(<div class="logo">\s*<a href="index\.php">)/',
-            '$1' . "\n                " . '<img src="{$WEBPATH}themes/{$THEMENAME}/images/issabel_logo_mini2.png" width="120" alt="' . $companyHtml . '" />',
+            '$1' . "\n                " . $sidebarLogo,
             $html,
             1
         );
     }
+    $html = preg_replace(
+        '/<a href="http:\/\/www\.issabel\.org"([^>]*)>(\s*<i[^>]*>\s*<\/i>)?\{\$IssabelWebsite\}<\/a>/i',
+        '<a href="{$AUTOMAS_WEBSITE}"$1>$2{$AUTOMAS_WEBSITE_LABEL}</a>',
+        $html
+    );
+    $html = str_replace('{$IssabelWebsite}', '{$AUTOMAS_WEBSITE_LABEL}', $html);
+    $html = str_replace('{$ABOUT_ISSABEL2}', '{$AUTOMAS_ABOUT_LABEL}', $html);
+    $html = str_replace('{$CHANGE_PASSWORD}', '{$AUTOMAS_PASSWORD_LABEL}', $html);
+    $html = automas_ensure_include($html, $include);
     automas_write($menu, $html);
 }
+
+$setup = $dest . '/themesetup.php';
+if (is_file($setup)) {
+    $php = file_get_contents($setup);
+    if (strpos($php, 'automas_theme_apply_smarty_branding') === false) {
+        if (strpos($php, 'branding.php') === false) {
+            $php = preg_replace('/<\?php\s*/', "<?php\nrequire_once dirname(__FILE__) . '/branding.php';\n", $php, 1);
+        }
+        $patched = preg_replace(
+            '/\n\}\s*\nfunction setIcon\s*\(/',
+            "\n    automas_theme_apply_smarty_branding(\$smarty);\n}\nfunction setIcon(",
+            $php,
+            1,
+            $count
+        );
+        if ($count > 0) {
+            $php = $patched;
+        }
+        automas_write($setup, $php);
+    }
+}
+
+$enlacer = $dest . '/script/enlacer.js';
+if (is_file($enlacer)) {
+    $js = file_get_contents($enlacer);
+    $js = str_replace(', "Issabel",', ', ' . json_encode($branding['product_name']) . ',', $js);
+    automas_write($enlacer, $js);
+}
 PHP
-  "$php_bin" "$tmp" "$dest" "$company" "$product"
+  "$php_bin" "$tmp" "$dest"
   rm -f "$tmp"
 }
 
@@ -2810,6 +2988,7 @@ theme_apply_overlay_files() {
   theme_ensure_branding_conf
   theme_migrate_branding_defaults
   theme_apply_modern_css "$dest"
+  theme_copy_branding_helpers "$dest"
   theme_apply_native_branding "$dest"
   theme_generate_branding "$dest"
   theme_apply_permissions "$dest"
