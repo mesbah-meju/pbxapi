@@ -2049,7 +2049,7 @@ theme_package_version() {
   elif [[ -f "${APP_ROOT}/VERSION" ]]; then
     ver="$(tr -d '[:space:]' <"${APP_ROOT}/VERSION")"
   fi
-  printf '%s\n' "${ver:-1.0.0-rc.5}"
+  printf '%s\n' "${ver:-1.0.0-rc.6}"
 }
 
 theme_write_overlay() {
@@ -2086,7 +2086,7 @@ theme_last_stylesheet() {
 }
 
 theme_apply_favicon() {
-  local dest="$1" src favicon_src=""
+  local dest="$1" src favicon_src="" conf=""
   src="$(theme_package_dir || true)"
   if [[ -n "$src" && -f "${src}/favicon.ico" ]]; then
     favicon_src="${src}/favicon.ico"
@@ -2094,12 +2094,43 @@ theme_apply_favicon() {
     favicon_src="${dest}/favicon.ico"
   fi
   [[ -n "$favicon_src" ]] || return 0
+  mkdir -p "$dest"
   cp -a "$favicon_src" "${dest}/favicon.ico"
-  if [[ -f /var/www/html/favicon.ico || -d /var/www/html ]]; then
+  chmod 0644 "${dest}/favicon.ico" || true
+  if [[ -d /var/www/html ]]; then
     cp -a "$favicon_src" /var/www/html/favicon.ico
     chmod 0644 /var/www/html/favicon.ico || true
+    if [[ -n "${WEB_USER:-}" ]]; then
+      chown "${WEB_USER}:${WEB_GROUP}" /var/www/html/favicon.ico 2>/dev/null || true
+    fi
   fi
   touch "${dest}/favicon.ico" /var/www/html/favicon.ico 2>/dev/null || true
+  if [[ -d /etc/httpd/conf.d ]]; then
+    conf="/etc/httpd/conf.d/automas-favicon.conf"
+  elif [[ -d /etc/apache2/conf-available ]]; then
+    conf="/etc/apache2/conf-available/automas-favicon.conf"
+  fi
+  if [[ -n "$conf" ]]; then
+    cat >"$conf" <<'EOF'
+# Automas favicon cache handling for Issabel pages without a theme icon link.
+<IfModule mod_headers.c>
+  <Location "/favicon.ico">
+    Header set Cache-Control "no-cache, must-revalidate"
+  </Location>
+</IfModule>
+EOF
+    if [[ "$conf" == /etc/apache2/conf-available/automas-favicon.conf && -d /etc/apache2/conf-enabled ]]; then
+      ln -sfn "$conf" /etc/apache2/conf-enabled/automas-favicon.conf
+    fi
+    if command -v apachectl >/dev/null 2>&1; then
+      apachectl graceful >/dev/null 2>&1 || true
+    elif command -v systemctl >/dev/null 2>&1; then
+      systemctl reload httpd >/dev/null 2>&1 || systemctl reload apache2 >/dev/null 2>&1 || true
+    fi
+  fi
+  if command -v restorecon >/dev/null 2>&1; then
+    restorecon -F "${dest}/favicon.ico" /var/www/html/favicon.ico >/dev/null 2>&1 || true
+  fi
 }
 
 theme_apply_modern_css() {
@@ -2298,6 +2329,7 @@ theme_restore() {
   set_issabel_theme "$previous"
   theme_clear_caches
   rm -f "${STATE_DIR}/theme.managed"
+  rm -f /etc/httpd/conf.d/automas-favicon.conf /etc/apache2/conf-enabled/automas-favicon.conf /etc/apache2/conf-available/automas-favicon.conf
   log "Restored Issabel theme ${previous}"
 }
 

@@ -1,16 +1,16 @@
 # Automas API package checksums (SHA-256)
 # Vendor: Automas Technologies
-# Version: see VERSION (1.0.0-rc.5 staging)
+# Version: see VERSION (1.0.0-rc.6 staging)
 #
 # Official release archives embed a generated checksums.sha256 produced by
 # scripts/build-release.sh from the staged Linux release files.
 # GitHub Releases also publish ARCHIVE.tar.gz.sha256.
 #
 # Digest lines below cover the source package inventory using LF file bytes.
-b7de96ec46f53c2fa54377b1e8ba50378136aa1376b8397e26f6a730144d3010  ./CHANGELOG.md
+fdd3a05725b2b80a3008bd888d49ea94b0d07ecfbbecbdac5103c9ad98f6b140  ./CHANGELOG.md
 f62a04b9ff315a022262e0dca10aa1bff6e9d89689083ae2ead5cf3c8fdf56d1  ./Parsedown.php
-4f1c9ccb9cba8a1efb03414d4ac30e1a2f5c32c54ae8fb7510a5715cfb50f100  ./README.md
-716bf12bab16380fee453f79b476edef39c14ebb81334085d08eb88549c8489f  ./VERSION
+019dbcf8030825dff330a81605a92d46d7d55cf34c41ab46834fdad0303554c9  ./README.md
+eb02b17e4863a705ed6ee8e24b1d62f8539b66c710ccbdddd54e859e8f6d5e35  ./VERSION
 0fa33032540aa78b9b0359277d2592ff223f98ac2b37994998ecb71614370a89  ./bin/automasapi-ctl
 8fece354c2f037ca1db1a8f9160272b5132ef80c022cd91b92b37e73a8f9a36e  ./bootstrap.php
 945f50be2aa8c2271131e0afa116fe1c48a10b9e78ee248650e0ff98fcbc000a  ./config/apache-automasapi.conf.example
@@ -69,11 +69,11 @@ b922c29452f9ac8c2d879992886a41011bcbd61a932a0e00dca71201292c4e53  ./controllers/
 a5aba52ab1c25a3090ce6d595a051e019c61b20d167a9273264f2338d1fcd3d1  ./controllers/writequeuelog.php
 672493fedc5ec94f1a8da270060ebf81a60978538951055aba5da640e1fae437  ./docs/CDR_REPAIR.md
 18f645a0f1a5cf749e45da9cdd5a1c663cf7ba02dd36283cfae06c22a411cb02  ./docs/COMPATIBILITY.md
-e40a27bea9fa99bbcca7a5616e514546699d686777e8c46ee730ade2bedaea6b  ./docs/DISTRIBUTION.md
+9d1a56488515bb36b286979ab75fe8bb7f34c51188528a45aa42033c7351b2dc  ./docs/DISTRIBUTION.md
 7fb72b532ebf68a9fed54dbaa0552de9c59153427779ca6318d4391543cf9490  ./docs/INSTALL.md
-3e8fd146be878eb175d6e78ec84b5700a744e93cde5ba92cdde44aa994c1e851  ./docs/RELEASE.md
+bd8075e0aebf22930230096766dd9ffca17ac2678c3a03ce8804dccf6695dbce  ./docs/RELEASE.md
 3a616641cfdd41ab2f9c6aa79878340c2e1e4a2b48720f58e33a4dd8b50412aa  ./index.php
-07529a9055754dd772dc41cd44d4771f04acda125a9fd4c82c27d5ffdb860c5c  ./install-lib.sh
+f27848d724b3f79fa5e04671d2173d80cff0e8b086e9261792076995b98dab42  ./install-lib.sh
 09cd35975279eed648cd9ec2e2534f6ccceb828294a2b564a56234628e051360  ./install.sh
 79e9e0f994611e8cb5f4649d9858cbfb4e9245fc249dd7fe7d61ebb07b5d3a38  ./lib/CHANGELOG
 cad3c65e3b398e4eefcab52a4b414c1281e5a8483065827ace13bb23637e9747  ./lib/COPYING
@@ -112,7 +112,7 @@ bc4169a600a8b33caf8659f762e4af7122f800b66280111100d3de82a13a1e98  ./lib/web/goog
 f3b31e9e89e3aaa4cd1744773ce05588040769e53b2f2bbc20572ea3ee0db26b  ./lib/web/oauth2.php
 0b5e0945795f5bf7f13b7e28278acdad8d9e21d6c5d4c557c95389989d2c1c19  ./lib/web/openid.php
 30587fbe3606d3b13ef4a0a4bdf4ce6743f3983a046f4a41892666fb3ef43608  ./lib/web/pingback.php
-71b310f778372f701c07c384d14329057cfd63faa22d0cdcb5ec1488eb151618  ./manifest.json
+058bb4a7a63b7e955f4964d6d161209c7743c8d8ed6642640444b539013a206d  ./manifest.json
 911a36e6b9d3f2bf2e0cbdbd2c9f7880e8a0a53e4f6f49026d99e94b8a5bda14  ./migrations/apply-schema.sh
 e1de98d430f99ca4801c6c430b38c14b0a31d2ad25cd2228fc29c6adffd28d5f  ./models/Firebase/JWT/BeforeValidException.php
 3a1476a5f9cbc51e7e9ce16b3f587055f14478310542018c89d2f4f4b2160f41  ./models/Firebase/JWT/ExpiredException.php
@@ -144,7 +144,7 @@ b6ba60d21ee58c76859d58d19931c26bc5c5e446b5942d83b48588c57f9cca15  ./themes/autom
 db9ebabbb52ef5160da7235e54d0545ca5c65ac21fde8242214b04726b6c3071  ./themes/automas_issabel/_common/popup.tpl
 62a483a8e57dd293559accfd75bb7518a7b3f597bab95061c462979c96f9a87c  ./themes/automas_issabel/branding.conf
 c600e8c664db4d99bef7d612411a024a3b8fd070d979f009f597455346219a07  ./themes/automas_issabel/branding.php
-3f5f3fffe69dab88e8fade6cd3a05060c0992c356a4a50d89764f05c079dd1e0  ./themes/automas_issabel/css/automas-modern.css
+1646217a54c1a1d38b4105f7e85c0883217d21c7f70896627996e07b6da0d1a4  ./themes/automas_issabel/css/automas-modern.css
 d703db6e849042fe06e56f1d83dd9ebb210091ac1e0d5b498eedd039bb4bb959  ./themes/automas_issabel/css/branding.css
 0c95a999697b5a6d932e98f24452ee1f349a9219e2c96e4c472ca8121a467410  ./themes/automas_issabel/css/icons.css
 d86d8005e87b78691fb229577131f1ab1a536fa1fbe24b4d063212361e88e18e  ./themes/automas_issabel/css/overrides.css

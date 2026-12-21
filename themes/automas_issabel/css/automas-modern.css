@@ -1,6 +1,8 @@
 /* Automas Issabel modernization — CSS only.
-   Targets official Issabel, Neon/elastixneo and Automas template selectors.
-   HTML, IDs, functional classes, JavaScript and PHP remain unchanged. */
+   Scoped to Neon/elastixneo markup used by the live Issabel GUI
+   (body.login-page, body.mainBody.page-body) and to Automas RC4 templates.
+   Chart tables, jqPlot legends, graphs, Flash objects and embedded widgets
+   keep their generated layout. */
 
 :root {
   --automas-navy: #0b1f3a;
@@ -8,7 +10,7 @@
   --automas-navy-3: #1b3f6b;
   --automas-primary: #f15a24;
   --automas-primary-dark: #c44512;
-  --automas-sidebar: var(--automas-navy);
+  --automas-sidebar: #0b1f3a;
   --automas-header: #ffffff;
   --automas-bg: #f3f6fb;
   --automas-surface: #ffffff;
@@ -18,233 +20,687 @@
   --automas-danger: #b91c1c;
   --automas-success: #047857;
   --automas-font: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
-  --automas-font-size: 14px;
-  --automas-sidebar-width: 260px;
+  --automas-sidebar-width: 248px;
   --automas-sidebar-collapsed: 72px;
-  --automas-header-height: 64px;
-  --automas-radius: 10px;
-  --automas-radius-sm: 6px;
-  --automas-shadow: 0 1px 2px rgba(11, 31, 58, 0.06), 0 10px 28px rgba(11, 31, 58, 0.08);
-  --automas-shadow-sm: 0 1px 2px rgba(11, 31, 58, 0.08);
-  --automas-focus: 0 0 0 3px rgba(241, 90, 36, 0.18);
+  --automas-header-height: 56px;
+  --automas-radius: 12px;
+  --automas-radius-sm: 8px;
+  --automas-shadow: 0 18px 40px rgba(7, 21, 38, 0.28);
+  --automas-shadow-sm: 0 1px 2px rgba(11, 31, 58, 0.06), 0 8px 20px rgba(11, 31, 58, 0.05);
   --automas-sidebar-text: #d7e2ef;
   --automas-sidebar-muted: #93a8c0;
-  --automas-hover: #eef3f9;
-  --automas-table-head: #f6f8fb;
 }
 
-html, body {
-  font-family: var(--automas-font) !important;
-  font-size: var(--automas-font-size);
-  color: var(--automas-text);
-  background: var(--automas-bg);
+/* ---------- Login: live Neon login.tpl (body.login-page) ---------- */
+html:has(body.login-page),
+html:has(body.login-screen) {
+  background: #071526 !important;
+  height: 100%;
 }
 
-a { color: var(--automas-navy-3); }
-a:hover { color: var(--automas-primary-dark); }
-
-/* ---------- Neon / Automas login ---------- */
 body.login-page,
 body.login-screen {
-  background: linear-gradient(160deg, #071526 0%, var(--automas-navy) 48%, #16375d 100%) !important;
-  min-height: 100vh;
+  margin: 0 !important;
+  padding: 24px 16px !important;
+  min-height: 100vh !important;
+  min-height: 100dvh !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  background: linear-gradient(165deg, #071526 0%, #0b1f3a 52%, #16375d 100%) !important;
+  color: #e8eef6 !important;
+  font-family: var(--automas-font) !important;
+  overflow-x: hidden;
 }
 
 body.login-page .login-container {
-  width: min(420px, calc(100% - 32px));
-  margin: 8vh auto 0;
+  width: min(380px, 100%) !important;
+  margin: 0 auto !important;
+  float: none !important;
+  background: var(--automas-surface) !important;
+  border-radius: var(--automas-radius) !important;
+  box-shadow: var(--automas-shadow) !important;
+  overflow: hidden;
 }
 
 body.login-page .login-header,
-body.login-page .login-header.login-caret:after {
-  background: #000 !important;
-  border-top-color: #000 !important;
-  border-radius: var(--automas-radius) var(--automas-radius) 0 0;
+body.login-page .login-form {
+  background: var(--automas-surface) !important;
+  position: relative;
+}
+
+body.login-page .login-header {
+  padding: 22px 24px 6px !important;
+}
+
+body.login-page .login-header.login-caret:after,
+body.login-page .login-header.login-caret:before {
+  display: none !important;
+  border: 0 !important;
+  content: none !important;
+}
+
+body.login-page .login-header .login-content,
+body.login-page .login-form .login-content {
+  width: auto !important;
+  max-width: 100% !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  text-align: center;
 }
 
 body.login-page .login-header img {
-  max-width: min(280px, 72vw);
-  height: auto !important;
+  display: block !important;
   width: auto !important;
+  height: auto !important;
+  max-width: 188px !important;
+  max-height: 72px !important;
+  margin: 0 auto !important;
+  background: #000;
+  border-radius: 8px;
+  padding: 8px 12px;
 }
 
-body.login-page .login-form,
-body.login-page .login-content {
-  background: transparent;
+body.login-page .login-header .description,
+body.login-page .login-progressbar-indicator {
+  display: none !important;
 }
 
-body.login-page .login-form {
-  background: var(--automas-surface);
-  border-radius: 0 0 var(--automas-radius) var(--automas-radius);
-  box-shadow: var(--automas-shadow);
-  padding: 8px 8px 18px;
+body.login-page .login-progressbar {
+  height: 0 !important;
+  background: transparent !important;
 }
 
-body.login-page .login-form .form-group .input-group,
-body.login-page .login-form .form-group .input-group .form-control,
-body.login-page .login-form .form-group .input-group .input-group-addon {
-  background: #f7f9fc !important;
-  border-color: var(--automas-border) !important;
-  color: var(--automas-text) !important;
+body.login-page.logging-in .login-progressbar {
+  height: 3px !important;
+  background: rgba(241, 90, 36, 0.18) !important;
 }
 
-body.login-page .login-form .form-group .input-group.focused {
-  border-color: var(--automas-primary) !important;
-}
-
-body.login-page .login-form .form-group .btn-login,
-body.login-page .btn-primary {
-  background: var(--automas-primary) !important;
-  border-color: var(--automas-primary) !important;
-  color: #fff !important;
-  min-height: 44px;
-  border-radius: var(--automas-radius-sm);
-}
-
-body.login-page.logging-in .login-progressbar,
 body.login-page.logging-in .login-progressbar div {
   background: var(--automas-primary) !important;
 }
 
-body.login-page .login-bottom-links,
-body.login-page .login-bottom-links a {
-  color: #d7e2ef !important;
+body.login-page .login-form {
+  padding: 10px 24px 18px !important;
+  box-shadow: none !important;
 }
 
-body.login-page .form-login-error,
-body.login-screen .form-login-error {
+body.login-page .login-form .form-group {
+  margin-bottom: 12px !important;
+}
+
+body.login-page .login-form .form-group .input-group {
+  display: flex !important;
+  align-items: stretch;
+  width: 100% !important;
+  background: #f7f9fc !important;
+  border: 1px solid var(--automas-border) !important;
+  border-radius: var(--automas-radius-sm) !important;
+  padding: 0 !important;
+  overflow: hidden;
+}
+
+body.login-page .login-form .form-group .input-group.focused {
+  border-color: var(--automas-primary) !important;
+  box-shadow: 0 0 0 3px rgba(241, 90, 36, 0.16);
+}
+
+body.login-page .login-form .form-group .input-group .input-group-addon,
+body.login-page .login-form .form-group .input-group .form-control {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  color: var(--automas-text) !important;
+  height: 44px !important;
+  min-height: 44px !important;
+  margin: 0 !important;
+}
+
+body.login-page .login-form .form-group .input-group .input-group-addon {
+  width: 44px !important;
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  color: var(--automas-navy-3) !important;
+  padding: 0 !important;
+}
+
+body.login-page .login-form .form-group .input-group .input-group-addon:after {
+  display: none !important;
+}
+
+body.login-page .login-form .form-group .input-group .input-group-addon > i {
+  color: var(--automas-navy-3) !important;
+}
+
+body.login-page .login-form .form-group .input-group .form-control {
+  flex: 1 1 auto;
+  width: auto !important;
+  padding: 0 12px !important;
+  font-size: 14px !important;
+  line-height: 44px !important;
+}
+
+body.login-page .login-form .form-group .input-group .form-control::-webkit-input-placeholder {
+  color: #7b8b9c !important;
+}
+
+body.login-page .login-form .form-group .input-group .form-control:-moz-placeholder,
+body.login-page .login-form .form-group .input-group .form-control::-moz-placeholder,
+body.login-page .login-form .form-group .input-group .form-control:-ms-input-placeholder {
+  color: #7b8b9c !important;
+}
+
+body.login-page .login-form .form-group .btn-login {
+  width: 100% !important;
+  min-height: 44px;
+  margin-top: 4px;
+  background: var(--automas-primary) !important;
+  border: 0 !important;
+  border-radius: var(--automas-radius-sm) !important;
+  color: #fff !important;
+  font-weight: 600;
+  text-align: center !important;
+  padding: 10px 16px !important;
+}
+
+body.login-page .login-form .form-group .btn-login:hover,
+body.login-page .login-form .form-group .btn-login:active {
+  background: var(--automas-primary-dark) !important;
+}
+
+body.login-page .login-form .form-group .btn-login i {
+  float: none !important;
+  margin-left: 8px;
+}
+
+body.login-page .login-bottom-links,
+body.login-page .login-bottom-links a {
+  color: #4d5d6e !important;
+  font-size: 12px !important;
+  text-align: center;
+  line-height: 1.45;
+}
+
+body.login-page .login-bottom-links {
+  padding: 8px 0 2px !important;
+}
+
+body.login-page .login-bottom-links a:hover {
+  color: var(--automas-navy) !important;
+}
+
+body.login-page .form-login-error {
   background: #fef2f2;
   color: var(--automas-danger);
   border: 1px solid #fecaca;
   border-radius: var(--automas-radius-sm);
   padding: 10px 12px;
+  margin-bottom: 12px;
+  text-align: left;
 }
 
-.login-screen {
-  background: linear-gradient(160deg, #071526 0%, var(--automas-navy) 48%, #16375d 100%);
+body.login-page .form-login-error h3 {
+  margin: 0;
+  font-size: 13px;
+  color: inherit;
 }
 
-.login-stage {
-  width: min(1080px, calc(100% - 32px));
+/* RC4 rewritten login templates */
+body.login-screen .login-stage {
+  width: min(380px, 100%);
   margin: 0 auto;
-  min-height: 100vh;
-  display: grid;
-  grid-template-rows: auto 1fr auto;
-  padding: 28px 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 0;
 }
 
-.login-topbar { display: flex; align-items: center; gap: 18px; padding: 14px 0 28px; color: #fff; }
-.login-logo-plate, .logo-env { background: #000; }
-.login-logo-plate { padding: 12px 16px; border-radius: var(--automas-radius-sm); }
-.login-logo-plate img { display: block; width: min(280px, 58vw); height: auto; }
-.login-panel {
-  width: min(440px, 100%);
-  margin: 24px 0 24px auto;
-  background: var(--automas-surface);
-  border: 1px solid var(--automas-border);
-  border-top: 3px solid var(--automas-primary);
+body.login-screen .login-topbar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: #fff;
+  padding: 0;
+}
+
+body.login-screen .login-logo-plate {
+  background: #000;
+  padding: 10px 12px;
+  border-radius: 8px;
+}
+
+body.login-screen .login-logo-plate img {
+  display: block;
+  width: auto;
+  max-width: 188px;
+  max-height: 72px;
+}
+
+body.login-screen .login-panel {
+  width: 100%;
+  margin: 0;
+  background: #fff;
   border-radius: var(--automas-radius);
   box-shadow: var(--automas-shadow);
-  padding: 32px;
-}
-.login-kicker { color: var(--automas-muted); letter-spacing: 0.08em; text-transform: uppercase; font-size: 11px; }
-.login-form { display: flex; flex-direction: column; }
-.field-label { display: block; margin: 0 0 6px; font-weight: 600; }
-.login-form .form-control { margin-bottom: 16px; }
-.login-meta { display: flex; justify-content: space-between; color: #d7e2ef; padding-top: 18px; }
-.login-meta a { color: #fff; }
-
-/* Official Issabel tenant login leftovers */
-#neo-login-box {
-  background: var(--automas-surface) !important;
-  border: 1px solid var(--automas-border) !important;
-  border-radius: var(--automas-radius) !important;
-  box-shadow: var(--automas-shadow);
+  padding: 24px;
 }
 
-/* ---------- Shell: Neon padding-left model ---------- */
-body.page-body.mainBody,
+body.login-screen .login-form .form-control {
+  width: 100%;
+  min-height: 44px;
+  margin-bottom: 12px;
+  border: 1px solid var(--automas-border);
+  border-radius: var(--automas-radius-sm);
+  padding: 0 12px;
+}
+
+body.login-screen .btn-login {
+  width: 100%;
+  min-height: 44px;
+  background: var(--automas-primary);
+  border: 0;
+  color: #fff;
+  border-radius: var(--automas-radius-sm);
+}
+
+body.login-screen .login-meta,
+body.login-screen .login-meta a {
+  color: #d7e2ef;
+  display: flex;
+  justify-content: space-between;
+}
+
+/* ---------- Logged-in Neon shell ---------- */
 body.mainBody.page-body {
   background: var(--automas-bg) !important;
+  color: var(--automas-text);
+  font-family: var(--automas-font) !important;
 }
 
-body.page-body .page-container {
+body.mainBody.page-body .page-container {
   background: var(--automas-bg);
   padding-left: var(--automas-sidebar-width) !important;
 }
 
-body.page-body .page-container .sidebar-menu,
-.page-container .sidebar-menu {
+body.mainBody.page-body .page-container .sidebar-menu {
   width: var(--automas-sidebar-width) !important;
-  background: var(--automas-sidebar) !important;
+  background: var(--automas-navy) !important;
   color: var(--automas-sidebar-text) !important;
+  overflow-x: hidden !important;
 }
 
-body.page-body .page-container.sidebar-collapsed {
+body.mainBody.page-body .page-container.sidebar-collapsed {
   padding-left: var(--automas-sidebar-collapsed) !important;
 }
 
-body.page-body .page-container.sidebar-collapsed .sidebar-menu {
+body.mainBody.page-body .page-container.sidebar-collapsed .sidebar-menu {
   width: var(--automas-sidebar-collapsed) !important;
 }
 
-.page-container .sidebar-menu .logo-env,
-.sidebar-menu .logo-env {
+body.mainBody.page-body .sidebar-menu .logo-env {
   background: #071526 !important;
+  padding: 12px 14px !important;
+  min-height: 60px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
 }
 
-.page-container .sidebar-menu .logo-env img,
-.logo-env .logo img {
-  max-height: 48px;
+body.mainBody.page-body .sidebar-menu .logo-env img {
+  display: block;
+  max-width: 148px !important;
+  max-height: 38px !important;
   width: auto !important;
+  height: auto !important;
 }
 
-.page-container .sidebar-menu #main-menu li,
-.page-container .sidebar-menu #main-menu li ul,
-.page-container .sidebar-menu #main-menu li ul > li {
+body.mainBody.page-body .sidebar-menu .logo-env > div.sidebar-collapse a,
+body.mainBody.page-body .sidebar-menu .logo-env > div.sidebar-mobile-menu a {
+  border-color: rgba(255, 255, 255, 0.16) !important;
+  color: #fff !important;
+}
+
+body.mainBody.page-body .sidebar-menu #main-menu {
+  padding: 8px 0 20px;
+}
+
+body.mainBody.page-body .sidebar-menu #main-menu li,
+body.mainBody.page-body .sidebar-menu #main-menu li ul,
+body.mainBody.page-body .sidebar-menu #main-menu li ul > li {
   border-color: rgba(255, 255, 255, 0.06) !important;
-  background: transparent !important;
 }
 
-.page-container .sidebar-menu #main-menu li a,
-.page-container .sidebar-menu #main-menu li ul > li > a,
-#main-menu li a {
+body.mainBody.page-body .sidebar-menu #main-menu li#search {
+  height: 42px !important;
+  margin: 10px 12px 12px !important;
+  padding: 0 !important;
+  background: var(--automas-navy-2) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  border-radius: 8px !important;
+  overflow: hidden !important;
+  max-width: calc(100% - 24px) !important;
+  box-sizing: border-box !important;
+}
+
+body.mainBody.page-body .sidebar-menu #main-menu li#search form {
+  display: block;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  position: relative;
+}
+
+body.mainBody.page-body .sidebar-menu #main-menu li#search .search-input,
+body.mainBody.page-body .sidebar-menu #main-menu li#search input[type="text"] {
+  width: 100% !important;
+  max-width: 100% !important;
+  height: 40px !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 40px 0 12px !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  color: #fff !important;
+  box-sizing: border-box !important;
+  box-shadow: none !important;
+}
+
+body.mainBody.page-body .sidebar-menu #main-menu li#search .search-input::-webkit-input-placeholder,
+body.mainBody.page-body .sidebar-menu #main-menu li#search input[type="text"]::-webkit-input-placeholder {
+  color: #93a8c0 !important;
+}
+
+body.mainBody.page-body .sidebar-menu #main-menu li#search button {
+  top: 0 !important;
+  right: 0 !important;
+  height: 40px !important;
+  padding: 0 12px !important;
+  color: #d7e2ef !important;
+}
+
+body.mainBody.page-body .page-container.sidebar-collapsed .sidebar-menu #main-menu > li#search {
+  margin: 10px 8px !important;
+  max-width: calc(100% - 16px) !important;
+}
+
+body.mainBody.page-body .sidebar-menu #main-menu li a {
   color: var(--automas-sidebar-text) !important;
   background: transparent !important;
+  padding: 10px 16px !important;
 }
 
-.page-container .sidebar-menu #main-menu li a:hover,
-.page-container .sidebar-menu #main-menu li ul > li > a:hover,
-#main-menu li a:hover {
+body.mainBody.page-body .sidebar-menu #main-menu li a:hover {
   background: rgba(255, 255, 255, 0.07) !important;
   color: #fff !important;
 }
 
-.page-container .sidebar-menu #main-menu li.active > a,
-.page-container .sidebar-menu #main-menu li.opened > a,
-#main-menu li.active > a,
-#main-menu li.opened > a {
+body.mainBody.page-body .sidebar-menu #main-menu > li.active > a,
+body.mainBody.page-body .sidebar-menu #main-menu > li.opened > a {
   background: var(--automas-navy-2) !important;
   color: #fff !important;
   box-shadow: inset 3px 0 0 var(--automas-primary);
 }
 
-.page-container .sidebar-menu #main-menu li#search,
-.page-container.sidebar-collapsed .sidebar-menu #main-menu > li#search .search-input,
-#search .search-input {
-  background: var(--automas-navy-2) !important;
-  border-color: var(--automas-navy-3) !important;
+body.mainBody.page-body .sidebar-menu #main-menu li ul > li.active > a,
+body.mainBody.page-body .sidebar-menu #main-menu li ul > li.opened > a {
+  background: rgba(241, 90, 36, 0.16) !important;
   color: #fff !important;
 }
 
-.page-container .sidebar-menu .logo-env > div.sidebar-collapse a,
-.page-container .sidebar-menu .logo-env > div.sidebar-mobile-menu a {
-  border-color: var(--automas-navy-3) !important;
-  color: #fff !important;
+body.mainBody.page-body .sidebar-menu #main-menu li ul > li > a {
+  padding-left: 28px !important;
+  color: var(--automas-sidebar-muted) !important;
+  background: transparent !important;
 }
 
-/* ---------- RC4 Automas shell ---------- */
+body.mainBody.page-body .sidebar-menu #main-menu li ul > li ul > li > a {
+  padding-left: 40px !important;
+}
+
+/* Inline Neon header from _menu.tpl:
+   <div style="height:83px;background-color:#373e4a;padding:15px;"> */
+body.mainBody.page-body .main-content > div[style*="height:83px"],
+body.mainBody.page-body .main-content > div[style*="background-color:#373e4a"],
+body.mainBody.page-body .main-content > div[style*="background-color: #373e4a"] {
+  height: var(--automas-header-height) !important;
+  min-height: var(--automas-header-height) !important;
+  background: #fff !important;
+  background-color: #fff !important;
+  padding: 0 16px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  gap: 8px;
+  border-bottom: 1px solid var(--automas-border);
+  box-shadow: var(--automas-shadow-sm);
+  overflow: visible !important;
+  box-sizing: border-box !important;
+}
+
+body.mainBody.page-body .main-content > div[style*="height:83px"] > span,
+body.mainBody.page-body .main-content > div[style*="background-color:#373e4a"] > span,
+body.mainBody.page-body .main-content > div[style*="background-color: #373e4a"] > span {
+  float: none !important;
+  width: auto !important;
+  max-width: none !important;
+  padding: 0 !important;
+  text-align: right !important;
+}
+
+body.mainBody.page-body .main-content > div[style*="height:83px"] .user-info,
+body.mainBody.page-body .main-content > div[style*="background-color:#373e4a"] .user-info,
+body.mainBody.page-body .main-content > div[style*="height:83px"] .list-inline,
+body.mainBody.page-body .main-content > div[style*="background-color:#373e4a"] .list-inline {
+  float: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px;
+}
+
+body.mainBody.page-body .user-info .img-circle,
+body.mainBody.page-body .profile-info img {
+  width: 32px !important;
+  height: 32px !important;
+}
+
+body.mainBody.page-body .user-info a,
+body.mainBody.page-body .profile-info.dropdown > a,
+body.mainBody.page-body .neo-topbar-notification a,
+body.mainBody.page-body #notibell {
+  color: var(--automas-text) !important;
+}
+
+body.mainBody.page-body .profile-info.dropdown .dropdown-menu,
+body.mainBody.page-body .profile-info.dropdown.pull-right .dropdown-menu {
+  background: #fff !important;
+  border: 1px solid var(--automas-border) !important;
+  border-radius: 8px;
+  box-shadow: var(--automas-shadow-sm);
+}
+
+body.mainBody.page-body .profile-info.dropdown .dropdown-menu li a,
+body.mainBody.page-body .profile-info.dropdown .dropdown-menu p {
+  color: var(--automas-text) !important;
+}
+
+body.mainBody.page-body ol.breadcrumb.bc-2 {
+  background: transparent !important;
+  margin: 10px 18px 4px !important;
+  padding: 4px 0 !important;
+}
+
+body.mainBody.page-body ol.breadcrumb > li,
+body.mainBody.page-body ol.breadcrumb a {
+  color: var(--automas-muted) !important;
+}
+
+body.mainBody.page-body ol.breadcrumb > .active {
+  color: var(--automas-text) !important;
+}
+
+/* Dashboard / module workspace */
+body.mainBody.page-body .main-content {
+  background: var(--automas-bg) !important;
+}
+
+body.mainBody.page-body #neo-contentbox {
+  background: transparent;
+}
+
+body.mainBody.page-body #neo-contentbox-maincolumn {
+  margin: 0 12px 16px !important;
+  padding: 0 !important;
+}
+
+body.mainBody.page-body .neo-module-content {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  padding: 4px 4px 12px !important;
+}
+
+body.mainBody.page-body .neo-module-content:after {
+  content: "";
+  display: table;
+  clear: both;
+}
+
+body.mainBody.page-body div.neo-applet,
+body.mainBody.page-body div.neo-applet-title,
+body.mainBody.page-body div.neo-applet-content,
+body.mainBody.page-body div.neo-applet-reload {
+  box-sizing: border-box !important;
+}
+
+body.mainBody.page-body div.neo-applet {
+  position: relative !important;
+  float: left;
+  width: calc(50% - 16px) !important;
+  height: 318px !important;
+  min-height: 318px;
+  margin: 8px !important;
+  padding: 0 !important;
+  background: #fff !important;
+  background-image: none !important;
+  border: 1px solid var(--automas-border) !important;
+  border-radius: 12px !important;
+  box-shadow: var(--automas-shadow-sm) !important;
+  overflow: hidden;
+}
+
+body.mainBody.page-body div.neo-applet-title {
+  position: absolute !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 36px;
+  color: var(--automas-text) !important;
+  font: 600 13px/1.3 var(--automas-font) !important;
+  text-shadow: none !important;
+  padding: 12px 8px 10px 14px !important;
+  background: #fff;
+  border-bottom: 1px solid var(--automas-border);
+}
+
+body.mainBody.page-body div.neo-applet-reload {
+  position: absolute !important;
+  top: 11px !important;
+  right: 12px !important;
+}
+
+body.mainBody.page-body div.neo-applet-content {
+  position: absolute !important;
+  top: 42px !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  width: auto !important;
+  padding: 10px 12px 12px !important;
+  overflow: auto;
+  color: var(--automas-text);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+body.mainBody.page-body div.neo-applet-tline {
+  height: 22px;
+}
+
+body.mainBody.page-body div.neo-applet-titem,
+body.mainBody.page-body div.neo-applet-tdesc {
+  color: var(--automas-text);
+}
+
+/* Leave chart/legend internals at their generated metrics.
+   These rules only undo leaked admin-table chrome if a broader selector matches. */
+body.mainBody.page-body .neo-applet table,
+body.mainBody.page-body .neo-applet-content table,
+body.mainBody.page-body table.jqplot-table-legend,
+body.mainBody.page-body .jqplot-table-legend {
+  border-collapse: separate;
+  background: transparent;
+}
+
+body.mainBody.page-body .neo-applet table th,
+body.mainBody.page-body .neo-applet table td,
+body.mainBody.page-body table.jqplot-table-legend td,
+body.mainBody.page-body .jqplot-table-legend td {
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+/* Module lists and forms only — never applet or jqPlot tables */
+body.mainBody.page-body table.issabel-standard-table,
+body.mainBody.page-body table.tabForm,
+body.mainBody.page-body table.data {
+  width: 100%;
+  border-collapse: collapse;
+  background: #fff;
+}
+
+body.mainBody.page-body table.issabel-standard-table th,
+body.mainBody.page-body table.issabel-standard-table td,
+body.mainBody.page-body table.tabForm td,
+body.mainBody.page-body table.data td {
+  border-bottom: 1px solid var(--automas-border);
+  padding: 10px 12px;
+  text-align: left;
+}
+
+body.mainBody.page-body table.issabel-standard-table th {
+  background: #f6f8fb;
+  color: var(--automas-muted);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+body.mainBody.page-body .neo-table-toolbar-button {
+  background: var(--automas-navy) !important;
+  border-color: var(--automas-navy) !important;
+  color: #fff !important;
+  border-radius: 6px !important;
+}
+
+body.mainBody.page-body table.tabForm input[type="text"],
+body.mainBody.page-body table.tabForm select,
+body.mainBody.page-body form.issabel-standard-formgrid input[type="text"] {
+  border: 1px solid var(--automas-border) !important;
+  border-radius: 6px !important;
+  background: #fff !important;
+  color: var(--automas-text) !important;
+  min-height: 32px;
+}
+
+body.mainBody.page-body footer.main {
+  color: var(--automas-muted) !important;
+  margin: 8px 16px 18px !important;
+}
+
+/* RC4 rewritten shell */
 body.app-screen .page-container {
   display: flex;
   min-height: 100vh;
@@ -255,336 +711,47 @@ body.app-screen .sidebar-menu {
   position: sticky;
   top: 0;
   flex: 0 0 var(--automas-sidebar-width);
+  width: var(--automas-sidebar-width) !important;
   min-height: 100vh;
   overflow: auto;
+  background: var(--automas-navy) !important;
 }
 
 body.app-screen .main-content {
   flex: 1;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
   background: var(--automas-bg);
 }
 
-.app-header {
+body.app-screen .app-header {
   min-height: var(--automas-header-height);
-  background: var(--automas-header);
+  background: #fff;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 0 24px;
-  border-bottom: 1px solid var(--automas-border);
-  box-shadow: var(--automas-shadow-sm);
-}
-
-.app-header-kicker { color: var(--automas-muted); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
-.app-header-title { font-size: 16px; font-weight: 600; }
-
-/* ---------- Inline Neon header ---------- */
-.main-content > div[style*="height:83px"],
-.main-content > div[style*="background-color:#373e4a"],
-.main-content > div[style*="background-color: #373e4a"] {
-  height: auto !important;
-  min-height: var(--automas-header-height) !important;
-  background: var(--automas-header) !important;
-  background-color: var(--automas-header) !important;
-  padding: 12px 20px !important;
-  border-bottom: 1px solid var(--automas-border);
-  box-shadow: var(--automas-shadow-sm);
-  overflow: visible !important;
-}
-
-.main-content > div[style*="height:83px"] .user-info a,
-.main-content > div[style*="background-color:#373e4a"] .user-info a,
-.user-info a,
-.profile-info.dropdown > a {
-  color: var(--automas-text) !important;
-}
-
-.user-info, .user-info ul { list-style: none; }
-.dropdown-menu {
-  background: var(--automas-surface) !important;
-  border: 1px solid var(--automas-border) !important;
-  border-radius: var(--automas-radius-sm);
-  box-shadow: var(--automas-shadow);
-  color: var(--automas-text) !important;
-}
-
-body .profile-info.dropdown .dropdown-menu,
-body .profile-info.dropdown.pull-right .dropdown-menu {
-  background: var(--automas-surface) !important;
-  border-color: var(--automas-border) !important;
-}
-
-body .profile-info.dropdown .dropdown-menu li a,
-.dropdown-menu a,
-.dropdown-menu p {
-  color: var(--automas-text) !important;
-}
-
-body .profile-info.dropdown .dropdown-menu li a:hover,
-.dropdown-menu a:hover {
-  background: var(--automas-hover) !important;
-}
-
-.notification-info { box-shadow: inset 3px 0 0 #2563eb; }
-.notification-warning { box-shadow: inset 3px 0 0 #d97706; }
-.notification-danger { box-shadow: inset 3px 0 0 var(--automas-danger); }
-
-/* ---------- Breadcrumbs ---------- */
-ol.breadcrumb,
-.breadcrumb,
-.breadcrumb.bc-2 {
-  background: transparent !important;
-  border: 0 !important;
-  margin: 12px 20px 8px !important;
-  padding: 8px 0 !important;
-}
-
-ol.breadcrumb > li,
-.breadcrumb li,
-.breadcrumb a {
-  color: var(--automas-muted) !important;
-}
-
-ol.breadcrumb > .active,
-.breadcrumb li.active,
-.breadcrumb strong {
-  color: var(--automas-text) !important;
-}
-
-/* ---------- Workspace, cards, applets ---------- */
-.main-content { background: var(--automas-bg); }
-
-#neo-contentbox,
-#neo-contentbox-maincolumn,
-.neo-module-content {
-  background: transparent;
-}
-
-.neo-module-content {
-  background: var(--automas-surface);
-  border: 1px solid var(--automas-border);
-  border-radius: var(--automas-radius);
-  box-shadow: var(--automas-shadow-sm);
-  padding: 18px !important;
-  margin: 0 16px 20px;
-}
-
-div.neo-applet {
-  float: left;
-  width: calc(50% - 20px) !important;
-  max-width: 100%;
-  height: auto !important;
-  min-height: 280px;
-  margin: 8px !important;
-  padding: 0 0 12px !important;
-  background: var(--automas-surface) !important;
-  background-image: none !important;
-  border: 1px solid var(--automas-border) !important;
-  border-radius: var(--automas-radius) !important;
-  box-shadow: var(--automas-shadow-sm) !important;
-}
-
-div.neo-applet-title {
-  position: relative !important;
-  color: var(--automas-text) !important;
-  font: 600 14px/1.4 var(--automas-font) !important;
-  text-shadow: none !important;
-  padding: 12px 36px 8px 14px !important;
+  padding: 0 18px;
   border-bottom: 1px solid var(--automas-border);
 }
 
-div.neo-applet-content {
-  position: relative !important;
-  top: auto !important;
-  left: auto !important;
-  width: auto !important;
-  padding: 12px 14px !important;
-}
-
-div.neo-applet-reload { top: 10px !important; right: 10px !important; }
-
-.panel, .card, fieldset, .modal-content,
-#neo-contentbox-maincolumn > .panel {
-  background: var(--automas-surface);
-  border-color: var(--automas-border);
-  border-radius: var(--automas-radius);
-}
-
-.neo-module-title, span.neo-module-name, span.neo-module-name-no-icon {
-  color: var(--automas-text) !important;
-  font-family: var(--automas-font) !important;
-}
-
-/* ---------- Tables, forms, buttons ---------- */
-.issabel-standard-table,
-table.tabForm,
-table.data,
-.neo-module-content table {
-  width: 100%;
-  border-collapse: collapse;
-  background: var(--automas-surface);
-}
-
-.issabel-standard-table th,
-.issabel-standard-table td,
-table.tabForm td,
-table.data td,
-.neo-module-content table th,
-.neo-module-content table td {
-  border-bottom: 1px solid var(--automas-border);
-  padding: 10px 12px;
-  text-align: left;
-}
-
-.issabel-standard-table th,
-.neo-module-content table th {
-  background: var(--automas-table-head);
-  color: var(--automas-muted);
-  font-size: 11px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.neo-table-header-row,
-.neo-table-footer-row {
-  background: transparent !important;
-  height: auto !important;
-}
-
-.neo-table-toolbar-button {
-  background: var(--automas-navy) !important;
-  border-color: var(--automas-navy) !important;
-  color: #fff !important;
-  border-radius: var(--automas-radius-sm) !important;
-}
-
-.neo-module-content input[type="text"],
-.neo-module-content input[type="password"],
-.neo-module-content select,
-.neo-module-content textarea,
-.form-control,
-table.tabForm input[type="text"],
-table.tabForm select {
-  border: 1px solid var(--automas-border) !important;
-  border-radius: var(--automas-radius-sm) !important;
-  background: #fff !important;
-  color: var(--automas-text) !important;
-  min-height: 34px;
-}
-
-.btn-primary, .btn-login, input[type="submit"][name="submit_login"] {
-  background: var(--automas-primary) !important;
-  border-color: var(--automas-primary) !important;
-  color: #fff !important;
-}
-
-.subMenu {
-  background: var(--automas-surface) !important;
-  border: 1px solid var(--automas-border);
-  border-radius: var(--automas-radius-sm);
-  box-shadow: var(--automas-shadow);
-}
-
-/* ---------- Modals, panels, notes ---------- */
-.neo-modal-issabel-popup-box,
-.modal-content {
-  background: var(--automas-surface) !important;
-  border: 1px solid var(--automas-border) !important;
-  border-radius: var(--automas-radius);
-  box-shadow: var(--automas-shadow);
-}
-
-#chat {
-  background: var(--automas-surface);
-  border-left: 1px solid var(--automas-border);
-}
-
-.chat-header { background: var(--automas-navy); color: #fff; }
-
-#neo-sticky-note {
-  background: #fffdf6;
-  border: 1px solid #ead7a2;
-  border-radius: var(--automas-radius);
-}
-
-.div_msg_errors, #message_error {
-  background: #fff8f3;
-  border: 1px solid #f0c2a4;
-  border-radius: var(--automas-radius);
-}
-
-footer.main, .app-footer {
-  color: var(--automas-muted) !important;
-  background: transparent !important;
-  margin: 8px 16px 20px !important;
-}
-
-/* Purple palette neutralization */
-body a[style*="522b76"],
-.page-container .sidebar-menu[style*="522b76"] {
-  color: inherit;
-}
-
-/* ---------- Responsive ---------- */
 @media (max-width: 1100px) {
-  :root { --automas-sidebar-width: 236px; }
-  div.neo-applet { width: calc(100% - 16px) !important; }
+  body.mainBody.page-body div.neo-applet {
+    width: calc(100% - 16px) !important;
+  }
 }
-
-/* Automas rewritten-template compatibility */
-body.app-screen #main-menu,
-body.app-screen #main-menu ul { list-style: none; margin: 0; padding: 0; }
-body.app-screen #main-menu { padding: 12px 8px 24px; }
-body.app-screen #main-menu li a {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 9px 12px;
-  border-radius: var(--automas-radius-sm);
-}
-body.app-screen #main-menu ul { display: none; padding: 4px 0 8px; }
-body.app-screen #main-menu li.opened > ul,
-body.app-screen #main-menu li.active > ul { display: block; }
-body.app-screen #main-menu ul a { padding-left: 40px; color: var(--automas-sidebar-muted) !important; }
-body.app-screen .user-info { display: flex; align-items: center; gap: 6px; }
-body.app-screen .user-info > li { position: relative; }
-body.app-screen .dropdown-menu { display: none; position: absolute; right: 0; top: calc(100% + 6px); min-width: 240px; z-index: 40; }
-body.app-screen .dropdown.open > .dropdown-menu { display: block; }
-body.app-screen .breadcrumb { display: flex; justify-content: space-between; }
-body.app-screen .breadcrumb ol { display: flex; gap: 8px; list-style: none; margin: 0; padding: 0; }
-body.app-screen.sidebar-collapsed .sidebar-menu,
-body.app-screen .page-container.sidebar-collapsed .sidebar-menu {
-  width: var(--automas-sidebar-collapsed) !important;
-  flex-basis: var(--automas-sidebar-collapsed);
-}
-body.app-screen .btn,
-body.app-screen .neo-table-toolbar-button {
-  display: inline-flex;
-  align-items: center;
-  min-height: 36px;
-  border-radius: var(--automas-radius-sm);
-  padding: 7px 13px;
-}
-body.app-screen .btn-login { width: 100%; min-height: 44px; }
-body.app-screen #chat { position: fixed; right: -340px; top: 0; width: 340px; height: 100%; z-index: 45; }
-body.app-screen .page-container.chat-visible #chat { right: 0; }
-body.app-screen .panel-collapse { display: none; }
-body.app-screen .panel-collapse.in { display: block; }
 
 @media (max-width: 768px) {
-  body.page-body .page-container { padding-left: 0 !important; }
-  body.page-body .page-container .sidebar-menu {
+  body.login-page,
+  body.login-screen {
+    padding: 16px 12px !important;
+    align-items: center !important;
+  }
+
+  body.mainBody.page-body .page-container {
+    padding-left: 0 !important;
+  }
+
+  body.mainBody.page-body .page-container .sidebar-menu {
     position: relative !important;
     width: 100% !important;
-  }
-  .login-panel { margin-left: 0; padding: 20px; }
-  .neo-module-content { margin: 0 8px 16px; padding: 12px !important; }
-  .issabel-standard-table, .neo-module-content table {
-    display: block;
-    overflow-x: auto;
   }
 }
