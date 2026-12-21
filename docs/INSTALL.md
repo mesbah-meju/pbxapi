@@ -24,9 +24,13 @@ sudo bash install.sh
 # sudo bash install.sh --public-name customapi
 # optional trusted IPs and HTTPS:
 # sudo bash install.sh --trusted-ip 203.0.113.10 --trusted-ip 2001:db8::/32 --enable-ip-filter --https
+# migrate existing Apache API IP restrictions after review:
+# sudo bash install.sh --migrate-apache-ips
+# optional Automas Issabel theme:
+# sudo bash install.sh --with-automas-theme
 ```
 
-The installer detects the OS, Issabel, Apache, PHP, Asterisk, MariaDB and required packages. It verifies package checksums before changing server files, generates missing database/JWT/maintenance secrets, creates least-privilege database users, prepares compatible schema, enables the public API, configures log rotation and Fail2ban, and applies additive firewall allows for detected service ports. Fresh install and update require no routine post-installation commands.
+The installer detects the OS, Issabel, Apache, PHP, Asterisk, MariaDB and required packages. It verifies package checksums before changing server files, generates missing database/JWT/maintenance secrets, creates least-privilege database users, prepares compatible schema, enables the public API, configures log rotation and Fail2ban, and applies additive firewall allows for detected service ports. Fresh install and update require no routine post-installation commands. A failed install can be resumed with `sudo bash install.sh`. Activation cleanup runs only after health checks confirm PHP files, Apache reload, and API accessibility.
 
 AMI authentication uses the existing Issabel AMI admin account from `/etc/issabel.conf`.
 
@@ -64,7 +68,13 @@ sudo automasapi-ctl https disable
 sudo automasapi-ctl https status
 sudo automasapi-ctl security status
 sudo automasapi-ctl firewall status
+sudo automasapi-ctl theme install
+sudo automasapi-ctl theme update
+sudo automasapi-ctl theme status
+sudo automasapi-ctl theme restore
 ```
+
+The Automas Issabel theme is optional. Default API install and update keep the current Issabel theme. Branding lives in `/etc/automasapi/theme.conf` and is preserved during theme updates. `theme restore` returns Issabel to the previously active theme.
 
 Trusted IP rules apply only to API access. SIP, RTP, AMI, WebRTC and SSH firewall rules stay unchanged. Enabling the filter or removing an address is refused when the current SSH operator address would lose API access.
 
@@ -75,7 +85,7 @@ sudo touch /var/lib/automasapi/install-state/uninstall.approved
 sudo ./uninstall.sh
 ```
 
-When the install replaced `/var/www/html/pbxapi`, uninstall restores the original Issabel API from the preinstall backup.
+When the install replaced `/var/www/html/pbxapi`, uninstall restores the original Issabel API from the preserved original backup.
 
 ## Rollback
 

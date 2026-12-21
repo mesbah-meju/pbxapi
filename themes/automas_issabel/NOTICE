@@ -1,0 +1,19 @@
+Automas Issabel theme
+=====================
+
+This theme is an Automas Technologies administration skin for Issabel PBX.
+
+Included Automas logos are the existing Automas branding supplied with the
+original theme and are preserved for redistribution with this product.
+
+Issabel framework templates and themesetup.php remain under the Issabel /
+PaloSanto GPL license.
+
+Neon, GSAP, demo scripts, unused images, desktop.ini, Thumbs.db and other
+third-party demo assets from the supplied folder are not packaged. Those
+files do not have verified redistribution rights for this release, and the
+modernized theme uses original Automas CSS and JavaScript instead.
+
+Bootstrap and jQuery Validation are not bundled. Dropdown, modal and login
+behavior is provided by the original theme script, using the jQuery already
+loaded by Issabel.

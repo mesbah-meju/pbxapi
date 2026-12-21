@@ -11,6 +11,7 @@ SHARE_ROOT="${SHARE_ROOT:-/usr/local/share/automasapi}"
 CTL_PATH="${CTL_PATH:-/usr/local/sbin/automasapi-ctl}"
 LEGACY_API="/var/www/html/pbxapi"
 BACKUP_RETAIN="${BACKUP_RETAIN:-5}"
+ORIGINAL_LEGACY_BACKUP="${ORIGINAL_LEGACY_BACKUP:-${BACKUP_ROOT}/original-issabel-pbxapi}"
 
 if ! declare -F log >/dev/null 2>&1; then
   log() { echo "$*"; }
@@ -35,14 +36,31 @@ PUBLIC_ROOT=""
 PUBLIC_URL_PATH=""
 LEGACY_DENY_CONF=""
 
+os_release_value() {
+  local key="$1"
+  local file="${2:-/etc/os-release}"
+  [[ -f "$file" ]] || return 0
+  awk -F= -v k="$key" '
+    $1==k {
+      sub(/^[^=]*=/, "", $0)
+      gsub(/\r$/, "", $0)
+      gsub(/^"/, "", $0)
+      gsub(/"$/, "", $0)
+      print $0
+      exit
+    }
+  ' "$file"
+}
+
 detect_os() {
   OS_ID="unknown"
   OS_VERSION_ID=""
   if [[ -f /etc/os-release ]]; then
-    # shellcheck disable=SC1091
-    . /etc/os-release
-    OS_ID="${ID:-unknown}"
-    OS_VERSION_ID="${VERSION_ID:-}"
+    # Parse os-release without sourcing it. Sourcing would overwrite the
+    # application VERSION variable with the OS VERSION string.
+    OS_ID="$(os_release_value ID)"
+    OS_VERSION_ID="$(os_release_value VERSION_ID)"
+    [[ -n "$OS_ID" ]] || OS_ID="unknown"
   fi
   if command -v dnf >/dev/null 2>&1; then
     PKG_MGR="dnf"
@@ -211,6 +229,18 @@ is_placeholder_value() {
   local value="${1:-}"
   value="$(printf '%s' "$value" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
   [[ -z "$value" || "$value" == CHANGE_ME* ]]
+}
+
+config_has_live_placeholders() {
+  local conf="${1:-${CONFIG_ROOT}/automasapi.conf}"
+  [[ -f "$conf" ]] || return 1
+  awk '
+    /^[[:space:]]*#/ { next }
+    /^[[:space:]]*;/ { next }
+    /^[[:space:]]*$/ { next }
+    /CHANGE_ME/ { found=1 }
+    END { exit found ? 0 : 1 }
+  ' "$conf"
 }
 
 append_config_key_if_missing() {
@@ -502,7 +532,6 @@ provision_cdr_maintenance() {
 
   mysql_root_sql "$rootpw" "GRANT SELECT, ALTER ON \`${esc_db}\`.cdr TO '${esc_user}'@'localhost'" \
     || die "Unable to grant table-level CDR maintenance permissions"
-  mysql_root_sql "$rootpw" "GRANT SELECT ON information_schema.* TO '${esc_user}'@'localhost'" || true
   mysql_root_sql "$rootpw" "FLUSH PRIVILEGES" >/dev/null || true
 
   mysql_with_defaults "$maint_user" "$maint_pass" --batch --skip-column-names -e "SELECT 1" "$cdr_db" >/dev/null \
@@ -577,11 +606,60 @@ EOF
   chmod -R go-rwx "$dest"
 }
 
+original_legacy_backup_ready() {
+  [[ -f "${ORIGINAL_LEGACY_BACKUP}/pbxapi.tgz" ]]
+}
+
+legacy_public_already_replaced() {
+  [[ -f "${STATE_DIR}/legacy_replaced" ]] && return 0
+  [[ -f "${APP_ROOT}/bootstrap.php" ]] && return 0
+  [[ -f "${PUBLIC_ROOT}/index.html" && -f "${APP_ROOT}/VERSION" ]] && return 0
+  return 1
+}
+
+preserve_original_legacy_backup() {
+  mkdir -p "$BACKUP_ROOT" "$STATE_DIR" "$ORIGINAL_LEGACY_BACKUP"
+  if original_legacy_backup_ready; then
+    printf '%s\n' "$ORIGINAL_LEGACY_BACKUP" >"${STATE_DIR}/original_issabel_backup"
+    chmod -R go-rwx "$ORIGINAL_LEGACY_BACKUP"
+    log "Preserving original Issabel API backup at ${ORIGINAL_LEGACY_BACKUP}"
+    return 0
+  fi
+  if [[ "$PUBLIC_NAME" != "pbxapi" ]]; then
+    return 0
+  fi
+  if legacy_public_already_replaced; then
+    log "WARNING: original Issabel API backup is missing and the public path was already replaced"
+    return 0
+  fi
+  if [[ -d "$LEGACY_API" ]]; then
+    log "Capturing original Issabel PBX API backup"
+    backup_path_if_present "$ORIGINAL_LEGACY_BACKUP" "$LEGACY_API" "pbxapi.tgz"
+    if [[ -f "${LEGACY_API}/.htaccess" ]]; then
+      cp -a "${LEGACY_API}/.htaccess" "${ORIGINAL_LEGACY_BACKUP}/pbxapi.htaccess"
+    fi
+    cat >"${ORIGINAL_LEGACY_BACKUP}/backup.meta" <<EOF
+APP_ROOT=${APP_ROOT}
+PUBLIC_ROOT=${PUBLIC_ROOT}
+PUBLIC_NAME=${PUBLIC_NAME}
+CONFIG_ROOT=${CONFIG_ROOT}
+LEGACY_API=${LEGACY_API}
+EOF
+    chmod -R go-rwx "$ORIGINAL_LEGACY_BACKUP"
+    printf '%s\n' "$ORIGINAL_LEGACY_BACKUP" >"${STATE_DIR}/original_issabel_backup"
+  fi
+}
+
+mark_legacy_replaced() {
+  mkdir -p "$STATE_DIR"
+  touch "${STATE_DIR}/legacy_replaced"
+}
+
 prune_backups() {
   local keep="${BACKUP_RETAIN}"
   [[ -d "$BACKUP_ROOT" ]] || return 0
   local dirs
-  mapfile -t dirs < <(find "$BACKUP_ROOT" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %p\n' 2>/dev/null | sort -nr | awk '{print $2}')
+  mapfile -t dirs < <(find "$BACKUP_ROOT" -mindepth 1 -maxdepth 1 -type d ! -name 'original-issabel-pbxapi' -printf '%T@ %p\n' 2>/dev/null | sort -nr | awk '{print $2}')
   local i=0
   local d
   for d in "${dirs[@]:-}"; do
@@ -657,9 +735,6 @@ write_apache_conf() {
     echo "    AllowOverride All"
     printf '%s\n' "$access"
     echo "    LimitRequestBody ${max_upload}"
-    echo "    LimitRequestFields 100"
-    echo "    LimitRequestFieldSize 8190"
-    echo "    LimitRequestLine 8190"
     echo "    <IfModule mod_headers.c>"
     echo "        Header always set X-Content-Type-Options \"nosniff\""
     echo "        Header always set X-Frame-Options \"DENY\""
@@ -712,8 +787,22 @@ apache_reload() {
     "$APACHE_BIN" -t >/dev/null || die "Apache configtest failed"
   fi
   if command -v systemctl >/dev/null 2>&1; then
-    systemctl reload "$APACHE_SERVICE" 2>/dev/null || systemctl reload httpd 2>/dev/null || systemctl reload apache2 2>/dev/null || true
+    if systemctl reload "$APACHE_SERVICE" >/dev/null 2>&1; then
+      return 0
+    fi
+    if systemctl reload httpd >/dev/null 2>&1; then
+      return 0
+    fi
+    if systemctl reload apache2 >/dev/null 2>&1; then
+      return 0
+    fi
+    die "Apache reload failed"
   fi
+  if command -v apachectl >/dev/null 2>&1; then
+    apachectl graceful >/dev/null || die "Apache reload failed"
+    return 0
+  fi
+  die "Unable to reload Apache"
 }
 
 is_activated() {
@@ -749,8 +838,54 @@ cleanup_installer_artifacts() {
   fi
 }
 
+php_file_ok() {
+  local path="$1"
+  [[ -f "$path" && ! -d "$path" ]] || return 1
+  [[ -n "$PHP_BIN" ]] || PHP_BIN="$(command -v php || true)"
+  [[ -n "$PHP_BIN" ]] || return 1
+  "$PHP_BIN" -l "$path" >/dev/null 2>&1
+}
+
+http_status() {
+  local url="$1"
+  if command -v curl >/dev/null 2>&1; then
+    curl -k -sS -o /dev/null -w '%{http_code}' --max-time 10 "$url" 2>/dev/null || true
+    return 0
+  fi
+  if [[ -n "$PHP_BIN" ]]; then
+    "$PHP_BIN" -r '
+      $url = $argv[1];
+      $ctx = stream_context_create(array(
+        "http" => array("timeout" => 10, "ignore_errors" => true),
+        "ssl" => array("verify_peer" => false, "verify_peer_name" => false)
+      ));
+      $body = @file_get_contents($url, false, $ctx);
+      $code = 0;
+      if (!empty($http_response_header[0]) && preg_match("/\\s(\\d{3})\\s/", $http_response_header[0], $m)) {
+        $code = $m[1];
+      }
+      echo $code;
+    ' "$url" 2>/dev/null || true
+    return 0
+  fi
+  echo "000"
+}
+
+check_api_accessible() {
+  local path="${PUBLIC_URL_PATH}/"
+  local url code
+  for url in "http://127.0.0.1${path}" "https://127.0.0.1${path}"; do
+    code="$(http_status "$url")"
+    case "$code" in
+      200|301|302) return 0 ;;
+    esac
+  done
+  return 1
+}
+
 run_health_checks() {
   local fail=0
+  local require_http="${1:-0}"
   check() {
     local label="$1" ok="$2"
     if [[ "$ok" == "1" ]]; then
@@ -760,10 +895,12 @@ run_health_checks() {
       fail=1
     fi
   }
-  check "bootstrap" "$([[ -f ${APP_ROOT}/bootstrap.php ]] && echo 1 || echo 0)"
-  check "public index" "$([[ -f ${PUBLIC_ROOT}/index.php ]] && echo 1 || echo 0)"
+  check "bootstrap" "$([[ -f ${APP_ROOT}/bootstrap.php && ! -d ${APP_ROOT}/bootstrap.php ]] && echo 1 || echo 0)"
+  check "public index" "$([[ -f ${PUBLIC_ROOT}/index.php && ! -d ${PUBLIC_ROOT}/index.php ]] && echo 1 || echo 0)"
   check "public path" "$([[ -d ${PUBLIC_ROOT} ]] && echo 1 || echo 0)"
   check "config" "$([[ -f ${CONFIG_ROOT}/automasapi.conf ]] && echo 1 || echo 0)"
+  check "share version" "$([[ -f ${SHARE_ROOT}/VERSION ]] && echo 1 || echo 0)"
+  check "share manifest" "$([[ -f ${SHARE_ROOT}/manifest.json ]] && echo 1 || echo 0)"
   if [[ -f "${CONFIG_ROOT}/automasapi.conf" ]]; then
     local mode
     mode="$(stat -c '%a' "${CONFIG_ROOT}/automasapi.conf" 2>/dev/null || stat -f '%OLp' "${CONFIG_ROOT}/automasapi.conf" 2>/dev/null || echo '')"
@@ -786,15 +923,34 @@ run_health_checks() {
   if [[ -f "${STATE_DIR}/firewall.backend" ]]; then
     echo "INFO  firewall backend $(tr -d '[:space:]' <"${STATE_DIR}/firewall.backend")"
   fi
-  if [[ -f "${CONFIG_ROOT}/automasapi.conf" ]] && grep -q 'CHANGE_ME' "${CONFIG_ROOT}/automasapi.conf"; then
+  if config_has_live_placeholders "${CONFIG_ROOT}/automasapi.conf"; then
     check "placeholders cleared" 0
   else
     check "placeholders cleared" 1
   fi
-  if [[ -n "$PHP_BIN" ]] && "$PHP_BIN" -l "${APP_ROOT}/bootstrap.php" >/dev/null 2>&1; then
+  if php_file_ok "${APP_ROOT}/bootstrap.php"; then
     check "bootstrap syntax" 1
   else
     check "bootstrap syntax" 0
+  fi
+  if php_file_ok "${PUBLIC_ROOT}/index.php"; then
+    check "public php syntax" 1
+  else
+    check "public php syntax" 0
+  fi
+  if command -v apachectl >/dev/null 2>&1 && apachectl configtest >/dev/null 2>&1; then
+    check "apache config" 1
+  elif [[ -n "$APACHE_BIN" ]] && "$APACHE_BIN" -t >/dev/null 2>&1; then
+    check "apache config" 1
+  else
+    check "apache config" 0
+  fi
+  if [[ "$require_http" == "1" ]]; then
+    if check_api_accessible; then
+      check "api accessibility" 1
+    else
+      check "api accessibility" 0
+    fi
   fi
   if is_activated; then
     check "activation" 1
@@ -1417,4 +1573,398 @@ firewall_status() {
   echo "api_ip_filter:  Apache/PHP only"
   echo "ami_port:       not opened automatically"
   echo "policy:         additive allows only; existing SIP/RTP/AMI/WebRTC/SSH rules are preserved"
+}
+
+apache_conflict_approval_file() {
+  printf '%s\n' "${STATE_DIR}/apache.migrate.approved"
+}
+
+apache_file_targets_api() {
+  local file="$1"
+  [[ -f "$file" ]] || return 1
+  grep -Eq "${PUBLIC_ROOT}|${PUBLIC_URL_PATH}|/var/www/html/pbxapi|/pbxapi|/automasapi" "$file"
+}
+
+apache_file_has_restrictions() {
+  local file="$1"
+  [[ -f "$file" ]] || return 1
+  grep -Eiq 'Require[[:space:]]+(ip|all[[:space:]]+denied)|Allow[[:space:]]+from|Deny[[:space:]]+from|Require[[:space:]]+host' "$file"
+}
+
+extract_apache_allowed_ips() {
+  local file="$1"
+  [[ -f "$file" ]] || return 0
+  awk '
+    BEGIN { IGNORECASE=1 }
+    {
+      line=$0
+      sub(/#.*/, "", line)
+      if (match(line, /Require[[:space:]]+ip[[:space:]]+/)) {
+        rest=substr(line, RSTART+RLENGTH)
+        n=split(rest, parts, /[[:space:]]+/)
+        for (i=1; i<=n; i++) if (parts[i] != "") print parts[i]
+      } else if (match(line, /Allow[[:space:]]+from[[:space:]]+/)) {
+        rest=substr(line, RSTART+RLENGTH)
+        n=split(rest, parts, /[[:space:]]+/)
+        for (i=1; i<=n; i++) if (parts[i] != "" && parts[i] != "all") print parts[i]
+      }
+    }
+  ' "$file"
+}
+
+collect_apache_api_conflicts() {
+  local file
+  APACHE_CONFLICT_FILES=()
+  APACHE_CONFLICT_IPS=()
+  local seen_ips=""
+  local candidates=()
+  [[ -n "$APACHE_CONF_DIR" ]] && candidates+=("$APACHE_CONF_DIR")
+  [[ -d /etc/httpd/conf.d ]] && candidates+=("/etc/httpd/conf.d")
+  [[ -d /etc/apache2/conf-enabled ]] && candidates+=("/etc/apache2/conf-enabled")
+  [[ -d /etc/apache2/conf-available ]] && candidates+=("/etc/apache2/conf-available")
+  for dir in "${candidates[@]:-}"; do
+    [[ -d "$dir" ]] || continue
+    while IFS= read -r -d '' file; do
+      [[ "$(basename "$file")" == "automasapi.conf" ]] && continue
+      apache_file_targets_api "$file" || continue
+      apache_file_has_restrictions "$file" || continue
+      APACHE_CONFLICT_FILES+=("$file")
+    done < <(find "$dir" -maxdepth 1 -type f \( -name '*.conf' -o -name '*.conf.disabled' \) -print0 2>/dev/null)
+  done
+  if [[ -f "${PUBLIC_ROOT}/.htaccess" ]]; then
+    if apache_file_has_restrictions "${PUBLIC_ROOT}/.htaccess"; then
+      APACHE_CONFLICT_FILES+=("${PUBLIC_ROOT}/.htaccess")
+    fi
+  fi
+  if [[ -f "${ORIGINAL_LEGACY_BACKUP}/pbxapi.htaccess" ]]; then
+    if apache_file_has_restrictions "${ORIGINAL_LEGACY_BACKUP}/pbxapi.htaccess"; then
+      APACHE_CONFLICT_FILES+=("${ORIGINAL_LEGACY_BACKUP}/pbxapi.htaccess")
+    fi
+  fi
+  for file in "${APACHE_CONFLICT_FILES[@]:-}"; do
+    [[ -n "$file" ]] || continue
+    while IFS= read -r ip; do
+      [[ -n "$ip" ]] || continue
+      if [[ " $seen_ips " != *" $ip "* ]]; then
+        APACHE_CONFLICT_IPS+=("$ip")
+        seen_ips+=" $ip"
+      fi
+    done < <(extract_apache_allowed_ips "$file")
+  done
+}
+
+apache_conflict_dedicated_file() {
+  local file="$1"
+  local base
+  base="$(basename "$file")"
+  case "$base" in
+    pbxapi.conf|pbxapi*.conf|automasapi-legacy*.conf|legacy-pbxapi.conf)
+      return 0
+      ;;
+  esac
+  return 1
+}
+
+migrate_apache_api_restrictions() {
+  local approve="${1:-0}"
+  local file ip op
+  collect_apache_api_conflicts
+  if [[ "${#APACHE_CONFLICT_FILES[@]}" -eq 0 ]]; then
+    return 0
+  fi
+  log "Detected existing Apache API restrictions:"
+  for file in "${APACHE_CONFLICT_FILES[@]}"; do
+    log "  ${file}"
+  done
+  if [[ "${#APACHE_CONFLICT_IPS[@]}" -gt 0 ]]; then
+    log "Existing allowed IPs: ${APACHE_CONFLICT_IPS[*]}"
+  fi
+  if [[ "$approve" != "1" && ! -f "$(apache_conflict_approval_file)" ]]; then
+    die "Existing Apache API restrictions require operator approval. Re-run with --migrate-apache-ips or create $(apache_conflict_approval_file)"
+  fi
+  if [[ "${#APACHE_CONFLICT_IPS[@]}" -gt 0 ]]; then
+    trusted_ip_add "${APACHE_CONFLICT_IPS[@]}"
+    op="$(operator_source_ip || true)"
+    if [[ -n "$op" ]] && ! list_covers_ip "$op"; then
+      trusted_ip_add "$op"
+      log "Added current operator address ${op} so the migrated IP filter cannot lock out this session"
+    fi
+    trusted_ip_enable
+  fi
+  for file in "${APACHE_CONFLICT_FILES[@]}"; do
+    if apache_conflict_dedicated_file "$file"; then
+      mv -f "$file" "${file}.disabled-by-automasapi"
+      log "Disabled dedicated API restriction file ${file}; unrelated Apache security rules were preserved"
+    else
+      log "Preserved ${file}; migrated API allow rules without removing unrelated directives"
+    fi
+  done
+}
+
+THEME_NAME="automas_issabel"
+THEME_CONF="${CONFIG_ROOT}/theme.conf"
+
+theme_package_dir() {
+  local candidate
+  for candidate in \
+    "${PKG_DIR:-}/themes/${THEME_NAME}" \
+    "${SHARE_ROOT}/themes/${THEME_NAME}" \
+    "${APP_ROOT}/themes/${THEME_NAME}" \
+    "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/themes/${THEME_NAME}"
+  do
+    if [[ -n "$candidate" && -f "${candidate}/themesetup.php" ]]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+detect_issabel_themes_dir() {
+  local dir
+  for dir in /var/www/html/themes /var/www/html/admin/themes /usr/share/issabel/themes /var/www/html/libs/themes; do
+    if [[ -d "$dir" ]]; then
+      printf '%s\n' "$dir"
+      return 0
+    fi
+  done
+  return 1
+}
+
+current_issabel_theme() {
+  local value=""
+  if [[ -f /etc/issabel.conf ]]; then
+    value="$(awk -F= '
+      BEGIN { IGNORECASE=1 }
+      /^[[:space:]]*theme[[:space:]]*=/ {
+        gsub(/\r/, "", $2)
+        gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2)
+        print $2
+      }
+    ' /etc/issabel.conf | tail -n1)"
+  fi
+  printf '%s\n' "${value:-default}"
+}
+
+set_issabel_theme() {
+  local name="$1"
+  [[ -f /etc/issabel.conf ]] || die "/etc/issabel.conf missing"
+  if grep -Eq '^[[:space:]]*theme[[:space:]]*=' /etc/issabel.conf; then
+    sed -i -E "s/^[[:space:]]*theme[[:space:]]*=.*/theme=${name}/" /etc/issabel.conf
+  else
+    printf '\ntheme=%s\n' "$name" >>/etc/issabel.conf
+  fi
+}
+
+theme_clear_caches() {
+  local dir
+  for dir in \
+    /var/www/html/var/templates_c \
+    /var/www/html/templates_c \
+    /var/www/html/admin/templates_c \
+    /tmp/templates_c \
+    /var/lib/issabel/templates_c
+  do
+    if [[ -d "$dir" ]]; then
+      find "$dir" -mindepth 1 -maxdepth 1 -exec rm -rf {} \;
+    fi
+  done
+}
+
+theme_apply_permissions() {
+  local dest="$1"
+  [[ -d "$dest" ]] || return 0
+  [[ -n "$WEB_USER" ]] || detect_runtime
+  chown -R "${WEB_USER}:${WEB_GROUP}" "$dest"
+  find "$dest" -type d -exec chmod 0755 {} \;
+  find "$dest" -type f -exec chmod 0644 {} \;
+  [[ -f "$THEME_CONF" ]] && chown root:"$WEB_GROUP" "$THEME_CONF" && chmod 0640 "$THEME_CONF"
+  if command -v restorecon >/dev/null 2>&1; then
+    restorecon -RF "$dest" >/dev/null 2>&1 || true
+  fi
+}
+
+theme_replace_branding_default() {
+  local key="$1" old="$2" new="$3" current=""
+  [[ -f "$THEME_CONF" ]] || return 0
+  current="$(awk -F= -v k="$key" '$1==k {print $2}' "$THEME_CONF" | tail -n1 | tr -d '\r')"
+  if [[ "$current" == "$old" ]]; then
+    if grep -q "^${key}=" "$THEME_CONF"; then
+      sed -i "s|^${key}=.*|${key}=${new}|" "$THEME_CONF"
+    fi
+  fi
+}
+
+theme_migrate_branding_defaults() {
+  theme_replace_branding_default favicon "images/issabel_logo_mini2.png" "favicon.ico"
+  theme_replace_branding_default color_sidebar "#111827" "#10151b"
+  theme_replace_branding_default color_header "#1f2937" "#ffffff"
+  theme_replace_branding_default color_bg "#f3f4f6" "#eef1f4"
+  theme_replace_branding_default color_text "#111827" "#1a1f26"
+  theme_replace_branding_default color_muted "#6b7280" "#5c6770"
+  theme_replace_branding_default color_border "#e5e7eb" "#d7dee6"
+}
+
+theme_ensure_branding_conf() {
+  mkdir -p "$CONFIG_ROOT"
+  if [[ ! -f "$THEME_CONF" ]]; then
+    if [[ -f "${PKG_DIR:-}/config/theme.conf.example" ]]; then
+      cp -a "${PKG_DIR}/config/theme.conf.example" "$THEME_CONF"
+    elif [[ -f "${SHARE_ROOT}/config/theme.conf.example" ]]; then
+      cp -a "${SHARE_ROOT}/config/theme.conf.example" "$THEME_CONF"
+    else
+      cat >"$THEME_CONF" <<'EOF'
+company_name=Automas Technologies
+product_name=Automas PBX
+website=https://www.automas.com.bd/
+logo_login=images/issabel_logo_mini.png
+logo_sidebar=images/issabel_logo_mini2.png
+favicon=favicon.ico
+color_primary=#f15a24
+color_primary_dark=#c44512
+color_sidebar=#10151b
+color_header=#ffffff
+color_bg=#eef1f4
+color_surface=#ffffff
+color_text=#1a1f26
+color_muted=#5c6770
+color_border=#d7dee6
+color_danger=#b91c1c
+color_success=#047857
+EOF
+    fi
+  fi
+}
+
+theme_generate_branding() {
+  local dest="$1"
+  local php_bin="${PHP_BIN:-php}"
+  [[ -f "${dest}/generate-branding.php" ]] || die "Theme branding generator missing"
+  command -v "$php_bin" >/dev/null 2>&1 || php_bin="$(command -v php || true)"
+  [[ -n "$php_bin" ]] || die "php is required to generate theme branding"
+  "$php_bin" "${dest}/generate-branding.php" >/dev/null
+}
+
+theme_preserve_custom_assets() {
+  local backup_dir="$1" dest="$2"
+  local key path
+  [[ -d "$backup_dir" ]] || return 0
+  [[ -f "$THEME_CONF" ]] || return 0
+  for key in logo_login logo_sidebar favicon; do
+    path="$(awk -F= -v k="$key" '$1==k {print $2}' "$THEME_CONF" | tail -n1 | tr -d '\r')"
+    [[ -n "$path" ]] || continue
+    path="${path#/}"
+    if [[ -f "${backup_dir}/${path}" ]]; then
+      mkdir -p "$(dirname "${dest}/${path}")"
+      cp -a "${backup_dir}/${path}" "${dest}/${path}"
+    fi
+  done
+}
+
+theme_copy_files() {
+  local src dest backup_dir="" themes_dir
+  src="$(theme_package_dir)" || die "Automas theme package not found"
+  themes_dir="$(detect_issabel_themes_dir)" || die "Issabel themes directory not found"
+  dest="${themes_dir}/${THEME_NAME}"
+  mkdir -p "$(dirname "$dest")"
+  if [[ -d "$dest" ]]; then
+    backup_dir="${BACKUP_ROOT}/theme-automas-$(date +%Y%m%d%H%M%S)"
+    mkdir -p "$backup_dir"
+    cp -a "$dest"/. "$backup_dir"/
+    echo "$backup_dir" >"${STATE_DIR}/theme.last_files_backup"
+  fi
+  rm -rf "$dest"
+  mkdir -p "$dest"
+  cp -a "$src"/. "$dest"/
+  find "$dest" \( -name desktop.ini -o -name Thumbs.db -o -name '*.psd' \) -delete
+  theme_ensure_branding_conf
+  theme_migrate_branding_defaults
+  theme_preserve_custom_assets "$backup_dir" "$dest"
+  theme_generate_branding "$dest"
+  theme_apply_permissions "$dest"
+}
+
+theme_record_previous() {
+  local current themes_dir
+  mkdir -p "$STATE_DIR" "$BACKUP_ROOT"
+  current="$(current_issabel_theme)"
+  if [[ "$current" != "$THEME_NAME" ]]; then
+    printf '%s\n' "$current" >"${STATE_DIR}/theme.previous"
+    themes_dir="$(detect_issabel_themes_dir || true)"
+    if [[ -n "$themes_dir" && -d "${themes_dir}/${current}" ]]; then
+      tar -C "$themes_dir" -czf "${BACKUP_ROOT}/theme-previous-${current}.tgz" "$current"
+    fi
+  elif [[ ! -f "${STATE_DIR}/theme.previous" ]]; then
+    printf '%s\n' "default" >"${STATE_DIR}/theme.previous"
+  fi
+}
+
+theme_install() {
+  local themes_dir dest current
+  [[ -f /etc/issabel.conf ]] || die "Issabel is not installed"
+  themes_dir="$(detect_issabel_themes_dir)" || die "Unable to detect Issabel themes directory"
+  current="$(current_issabel_theme)"
+  theme_record_previous
+  theme_copy_files
+  dest="${themes_dir}/${THEME_NAME}"
+  set_issabel_theme "$THEME_NAME"
+  theme_clear_caches
+  mkdir -p "$STATE_DIR"
+  touch "${STATE_DIR}/theme.managed"
+  printf '%s\n' "$themes_dir" >"${STATE_DIR}/theme.dir"
+  log "Installed and activated theme ${THEME_NAME} in ${dest} (previous: ${current})"
+}
+
+theme_update() {
+  local themes_dir current
+  [[ -f "${STATE_DIR}/theme.managed" ]] || die "Automas theme is not managed on this server"
+  themes_dir="$(detect_issabel_themes_dir)" || die "Unable to detect Issabel themes directory"
+  current="$(current_issabel_theme)"
+  theme_copy_files
+  if [[ "$current" == "$THEME_NAME" ]]; then
+    set_issabel_theme "$THEME_NAME"
+  else
+    log "Preserving current Issabel theme preference: ${current}"
+  fi
+  theme_clear_caches
+  log "Updated theme files in ${themes_dir}/${THEME_NAME}; branding config preserved"
+}
+
+theme_status() {
+  local themes_dir current previous managed="no" installed="no"
+  themes_dir="$(detect_issabel_themes_dir || true)"
+  current="$(current_issabel_theme)"
+  previous="none"
+  [[ -f "${STATE_DIR}/theme.previous" ]] && previous="$(tr -d '[:space:]' <"${STATE_DIR}/theme.previous")"
+  [[ -f "${STATE_DIR}/theme.managed" ]] && managed="yes"
+  [[ -n "$themes_dir" && -f "${themes_dir}/${THEME_NAME}/themesetup.php" ]] && installed="yes"
+  echo "theme_name:      ${THEME_NAME}"
+  echo "themes_dir:      ${themes_dir:-not found}"
+  echo "current_theme:   ${current}"
+  echo "previous_theme:  ${previous}"
+  echo "installed:       ${installed}"
+  echo "managed:         ${managed}"
+  echo "branding_config: ${THEME_CONF}$([[ -f $THEME_CONF ]] && echo ' (present)' || echo ' (absent)')"
+  if [[ -n "$themes_dir" && -f "${themes_dir}/${THEME_NAME}/css/branding.css" ]]; then
+    echo "branding_css:    present"
+  else
+    echo "branding_css:    absent"
+  fi
+}
+
+theme_restore() {
+  local previous
+  [[ -f "${STATE_DIR}/theme.previous" ]] || die "No previous theme recorded"
+  previous="$(tr -d '[:space:]' <"${STATE_DIR}/theme.previous")"
+  [[ -n "$previous" ]] || previous="default"
+  set_issabel_theme "$previous"
+  theme_clear_caches
+  rm -f "${STATE_DIR}/theme.managed"
+  log "Restored Issabel theme ${previous}"
+}
+
+theme_update_if_managed() {
+  if [[ -f "${STATE_DIR}/theme.managed" ]]; then
+    theme_update
+  fi
 }

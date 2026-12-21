@@ -1,0 +1,50 @@
+{include file="_branding.tpl"}
+<!DOCTYPE html>
+<html lang="{$LANG|default:'en'|escape}">
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="referrer" content="same-origin">
+    <title>{$AUTOMAS_COMPANY_NAME|escape} — {$PAGE_NAME|escape}</title>
+    <link rel="icon" href="{$WEBPATH}themes/{$THEMENAME}/{$AUTOMAS_FAVICON|escape}" type="image/x-icon">
+    <link rel="shortcut icon" href="{$WEBPATH}themes/{$THEMENAME}/{$AUTOMAS_FAVICON|escape}">
+    <link rel="stylesheet" href="{$WEBPATH}themes/{$THEMENAME}/css/branding.css">
+    <link rel="stylesheet" href="{$WEBPATH}themes/{$THEMENAME}/css/icons.css">
+    <link rel="stylesheet" href="{$WEBPATH}themes/{$THEMENAME}/css/theme.css">
+    {$HEADER_LIBS_JQUERY}
+</head>
+<body class="login-screen">
+<div class="login-stage">
+    <header class="login-topbar">
+        <div class="login-logo-plate">
+            <img src="{$WEBPATH}themes/{$THEMENAME}/{$AUTOMAS_LOGO_LOGIN|escape}" alt="{$AUTOMAS_COMPANY_NAME|escape}">
+        </div>
+        <div class="login-topbar-copy">
+            <strong>{$AUTOMAS_PRODUCT_NAME|escape}</strong>
+            <span>{$AUTOMAS_COMPANY_NAME|escape}</span>
+        </div>
+    </header>
+    <main class="login-panel">
+        <p class="login-kicker">Administration console</p>
+        <h1>Sign in</h1>
+        <p class="login-lead">Use your Issabel administrator account to continue.</p>
+        {if !empty($LOGIN_INCORRECT)}
+            <div class="form-login-error" role="alert">{$LOGIN_INCORRECT|escape}</div>
+        {/if}
+        <form method="post" class="login-form" autocomplete="on">
+            <label class="field-label" for="input_user">{$USERNAME|escape}</label>
+            <input type="text" class="form-control" name="input_user" id="input_user" placeholder="{$USERNAME|escape}" autocomplete="username" required>
+            <label class="field-label" for="input_pass">{$PASSWORD|escape}</label>
+            <input type="password" class="form-control" name="input_pass" id="input_pass" placeholder="{$PASSWORD|escape}" autocomplete="current-password" required>
+            <button type="submit" class="btn btn-primary btn-login" name="submit_login">{$SUBMIT|escape}</button>
+        </form>
+    </main>
+    <footer class="login-meta">
+        <a href="{$AUTOMAS_WEBSITE|escape}" rel="noopener noreferrer" target="_blank">{$AUTOMAS_COMPANY_NAME|escape}</a>
+        <span>© {$AUTOMAS_COPYRIGHT_YEAR|escape}</span>
+    </footer>
+</div>
+<script src="{$WEBPATH}themes/{$THEMENAME}/js/theme.js"></script>
+</body>
+</html>

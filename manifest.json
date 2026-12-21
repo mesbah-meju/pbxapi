@@ -3,7 +3,7 @@
   "vendor": "Automas Technologies",
   "package_name": "automasapi",
   "version_file": "VERSION",
-  "release": "1.0.0-rc.3",
+  "release": "1.0.0-rc.4",
   "release_channel": "staging",
   "changelog_file": "CHANGELOG.md",
   "public_base_url_path": "/pbxapi",
@@ -109,6 +109,7 @@
     "readme.php",
     "bin/automasapi-ctl",
     "config/automasapi.conf.example",
+    "config/theme.conf.example",
     "config/apache-automasapi.conf.example",
     "config/logrotate-automasapi",
     "config/fail2ban/filter.d/automasapi.conf",
@@ -121,7 +122,8 @@
     "lib/",
     "models/",
     "controllers/",
-    "public/"
+    "public/",
+    "themes/automas_issabel/"
   ],
   "package_excludes": [
     ".git/",
@@ -134,7 +136,10 @@
     "backups/",
     "SECURITY_HARDENING.md",
     "docs/AUTOMAS_FINAL_REPORT.md",
-    "keys/*private*"
+    "keys/*private*",
+    "desktop.ini",
+    "Thumbs.db",
+    "*.psd"
   ],
   "approved_endpoints": [
     "POST /authenticate",
@@ -203,8 +208,7 @@
       "SELECT, INSERT, UPDATE, DELETE, CREATE, INDEX ON asteriskcdrdb.*"
     ],
     "maintenance_grants": [
-      "SELECT, ALTER ON asteriskcdrdb.cdr",
-      "SELECT ON information_schema.*"
+      "SELECT, ALTER ON asteriskcdrdb.cdr"
     ],
     "forbidden_roles": ["root", "mysql.sys"],
     "notes": "Normal API DB account must not receive ALTER. install.sh and update.sh provision automasapi_cdr_maint_db_* plus a unique approval secret. Maintenance SELECT is required to inspect and verify primary-key and aggregation-index repair. Repair POST still requires admin JWT and explicit client confirmation."

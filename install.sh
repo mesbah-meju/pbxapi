@@ -37,19 +37,25 @@ step_done() { [[ -f "$STATE_DIR/steps/$1" ]]; }
 
 on_fail() {
   local rc=$?
-  log "Install failed (exit ${rc}). Recovery: sudo bash ${PKG_DIR}/rollback.sh --latest --confirm"
+  log "Install failed (exit ${rc}). Resume: sudo bash ${PKG_DIR}/install.sh"
+  log "Rollback remains available: sudo bash ${PKG_DIR}/rollback.sh --latest --confirm"
   exit "$rc"
 }
 
 copy_tree() {
   local src="$1" dst="$2"
-  mkdir -p "$dst"
   if [[ -d "$src" ]]; then
+    mkdir -p "$dst"
     cp -a "$src"/. "$dst"/
-  else
-    mkdir -p "$(dirname "$dst")"
-    cp -a "$src" "$dst"
+    return 0
   fi
+  [[ -f "$src" ]] || die "Missing source file: ${src}"
+  if [[ -d "$dst" && ! -L "$dst" ]]; then
+    rm -rf "$dst"
+  fi
+  mkdir -p "$(dirname "$dst")"
+  cp -a "$src" "$dst"
+  [[ -f "$dst" && ! -d "$dst" ]] || die "Failed to install file ${dst}"
 }
 
 create_dirs() {
@@ -65,12 +71,53 @@ create_dirs() {
 
 backup_current() {
   local stamp dest
+  preserve_original_legacy_backup
   stamp="$(date +%Y%m%d%H%M%S)"
   dest="${BACKUP_ROOT}/preinstall-${stamp}"
   log "Backup ${dest}"
   write_backup "$dest"
   echo "$dest" >"${STATE_DIR}/last_backup"
   prune_backups
+}
+
+install_files_ready() {
+  [[ -f "${APP_ROOT}/bootstrap.php" && ! -d "${APP_ROOT}/bootstrap.php" ]] || return 1
+  [[ -f "${PUBLIC_ROOT}/index.php" && ! -d "${PUBLIC_ROOT}/index.php" ]] || return 1
+  [[ -f "${CONFIG_ROOT}/automasapi.conf" ]] || return 1
+  return 0
+}
+
+repair_broken_deploy() {
+  if [[ -d "${APP_ROOT}/bootstrap.php" ]]; then
+    log "Removing invalid bootstrap.php directory left by a previous failed copy"
+    rm -rf "${APP_ROOT}/bootstrap.php"
+    rm -f "${STATE_DIR}/steps/deploy"
+  fi
+  if [[ -d "${PUBLIC_ROOT}/index.php" ]]; then
+    log "Removing invalid public index.php directory left by a previous failed copy"
+    rm -rf "${PUBLIC_ROOT}/index.php"
+    rm -f "${STATE_DIR}/steps/deploy"
+  fi
+}
+
+deploy_management_files() {
+  mkdir -p "$SHARE_ROOT/migrations" "$SHARE_ROOT/config/fail2ban/filter.d" "$SHARE_ROOT/config/fail2ban/jail.d"
+  for helper in install.sh install-lib.sh update.sh upgrade.sh uninstall.sh rollback.sh verify-release.sh; do
+    [[ -f "${PKG_DIR}/${helper}" ]] && cp -a "${PKG_DIR}/${helper}" "${SHARE_ROOT}/${helper}"
+  done
+  cp -a "${PKG_DIR}/VERSION" "${SHARE_ROOT}/VERSION"
+  cp -a "${PKG_DIR}/manifest.json" "${SHARE_ROOT}/manifest.json"
+  cp -a "${PKG_DIR}/migrations/apply-schema.sh" "${SHARE_ROOT}/migrations/apply-schema.sh"
+  [[ -f "${PKG_DIR}/config/fail2ban/filter.d/automasapi.conf" ]] && cp -a "${PKG_DIR}/config/fail2ban/filter.d/automasapi.conf" "${SHARE_ROOT}/config/fail2ban/filter.d/automasapi.conf"
+  [[ -f "${PKG_DIR}/config/fail2ban/jail.d/automasapi.local" ]] && cp -a "${PKG_DIR}/config/fail2ban/jail.d/automasapi.local" "${SHARE_ROOT}/config/fail2ban/jail.d/automasapi.local"
+  [[ -f "${PKG_DIR}/config/logrotate-automasapi" ]] && cp -a "${PKG_DIR}/config/logrotate-automasapi" "${SHARE_ROOT}/config/logrotate-automasapi"
+  [[ -f "${PKG_DIR}/config/theme.conf.example" ]] && mkdir -p "${SHARE_ROOT}/config" && cp -a "${PKG_DIR}/config/theme.conf.example" "${SHARE_ROOT}/config/theme.conf.example"
+  if [[ -d "${PKG_DIR}/themes/${THEME_NAME:-automas_issabel}" ]]; then
+    mkdir -p "${SHARE_ROOT}/themes"
+    rm -rf "${SHARE_ROOT}/themes/${THEME_NAME:-automas_issabel}"
+    cp -a "${PKG_DIR}/themes/${THEME_NAME:-automas_issabel}" "${SHARE_ROOT}/themes/${THEME_NAME:-automas_issabel}"
+  fi
+  install -m 0755 "${PKG_DIR}/bin/automasapi-ctl" "$CTL_PATH"
 }
 
 replace_legacy_if_needed() {
@@ -97,6 +144,7 @@ deploy_files() {
   if [[ "$PUBLIC_NAME" == "pbxapi" && -d "$PUBLIC_ROOT" ]]; then
     # Keep a clean public tree after the original API was backed up.
     find "$PUBLIC_ROOT" -mindepth 1 -maxdepth 1 -exec rm -rf {} \;
+    mark_legacy_replaced
   fi
   mkdir -p "${PUBLIC_ROOT}/assets"
   cp -a "${PKG_DIR}/public/index.php" "${PUBLIC_ROOT}/index.php"
@@ -104,15 +152,7 @@ deploy_files() {
   cp -a "${PKG_DIR}/public/.htaccess" "${PUBLIC_ROOT}/.htaccess"
   cp -a "${PKG_DIR}/public/assets/." "${PUBLIC_ROOT}/assets/"
 
-  mkdir -p "$SHARE_ROOT/migrations" "$SHARE_ROOT/config/fail2ban/filter.d" "$SHARE_ROOT/config/fail2ban/jail.d"
-  for helper in install.sh install-lib.sh update.sh upgrade.sh uninstall.sh rollback.sh verify-release.sh; do
-    [[ -f "${PKG_DIR}/${helper}" ]] && cp -a "${PKG_DIR}/${helper}" "${SHARE_ROOT}/${helper}"
-  done
-  cp -a "${PKG_DIR}/migrations/apply-schema.sh" "${SHARE_ROOT}/migrations/apply-schema.sh"
-  [[ -f "${PKG_DIR}/config/fail2ban/filter.d/automasapi.conf" ]] && cp -a "${PKG_DIR}/config/fail2ban/filter.d/automasapi.conf" "${SHARE_ROOT}/config/fail2ban/filter.d/automasapi.conf"
-  [[ -f "${PKG_DIR}/config/fail2ban/jail.d/automasapi.local" ]] && cp -a "${PKG_DIR}/config/fail2ban/jail.d/automasapi.local" "${SHARE_ROOT}/config/fail2ban/jail.d/automasapi.local"
-  [[ -f "${PKG_DIR}/config/logrotate-automasapi" ]] && cp -a "${PKG_DIR}/config/logrotate-automasapi" "${SHARE_ROOT}/config/logrotate-automasapi"
-  install -m 0755 "${PKG_DIR}/bin/automasapi-ctl" "$CTL_PATH"
+  deploy_management_files
   cp -a "${PKG_DIR}/bin/automasapi-ctl" "${APP_ROOT}/automasapi-ctl"
 
   if [[ ! -f "${CONFIG_ROOT}/automasapi.conf" ]]; then
@@ -163,15 +203,20 @@ activate() {
   detect_runtime
   resolve_public_name ""
   [[ -f "${CONFIG_ROOT}/automasapi.conf" ]] || die "Missing config"
-  grep -q 'CHANGE_ME' "${CONFIG_ROOT}/automasapi.conf" && die "Placeholders remain in config"
+  config_has_live_placeholders "${CONFIG_ROOT}/automasapi.conf" && die "Placeholders remain in config"
   apply_security_hardening "$PKG_DIR" "${APPLY_FIREWALL:-0}"
   if ! is_activated; then
     write_apache_conf 1
     apache_reload
   fi
-  run_health_checks || die "Health checks failed; API was not activated"
+  run_health_checks 0 || die "Health checks failed; API was not activated"
   write_apache_conf 0
   apache_reload
+  if ! run_health_checks 1; then
+    write_apache_conf 1
+    apache_reload || true
+    die "Health checks failed; API was not activated"
+  fi
   mark_step activated
   cleanup_installer_artifacts "$PKG_DIR"
   prune_backups
@@ -180,7 +225,7 @@ activate() {
 
 usage() {
   cat <<EOF
-Usage: $0 [--public-name NAME] [--trusted-ip ADDR] [--enable-ip-filter] [--https] [--activate] [--apply-firewall] [--help]
+Usage: $0 [--public-name NAME] [--trusted-ip ADDR] [--enable-ip-filter] [--https] [--activate] [--apply-firewall] [--migrate-apache-ips] [--with-automas-theme] [--help]
 
 Fresh install defaults to public URL /pbxapi.
 Existing installations keep their current public URL.
@@ -192,6 +237,8 @@ Existing installations keep their current public URL.
   --no-https             Do not require HTTPS
   --activate             Re-enable Apache serving after a successful install
   --apply-firewall       Record operator approval for optional disruptive firewall policy
+  --migrate-apache-ips   Approve migrating existing Apache API IP restrictions
+  --with-automas-theme   Install and activate the optional Automas Issabel theme
 EOF
 }
 
@@ -201,14 +248,18 @@ main() {
   local requested_name=""
   local do_activate=0
   APPLY_FIREWALL=0
+  MIGRATE_APACHE_IPS=0
   INSTALL_TRUSTED_IPS=()
   INSTALL_ENABLE_IP_FILTER=0
   INSTALL_REQUIRE_HTTPS=""
+  INSTALL_AUTOMAS_THEME=0
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --help|-h) usage; exit 0 ;;
       --activate) do_activate=1; shift ;;
       --apply-firewall) APPLY_FIREWALL=1; mkdir -p "$STATE_DIR"; touch "${STATE_DIR}/firewall.approved"; shift ;;
+      --migrate-apache-ips) MIGRATE_APACHE_IPS=1; mkdir -p "$STATE_DIR"; touch "${STATE_DIR}/apache.migrate.approved"; shift ;;
+      --with-automas-theme) INSTALL_AUTOMAS_THEME=1; shift ;;
       --public-name) requested_name="${2:-}"; shift 2 ;;
       --trusted-ip) INSTALL_TRUSTED_IPS+=("${2:-}"); shift 2 ;;
       --enable-ip-filter) INSTALL_ENABLE_IP_FILTER=1; shift ;;
@@ -227,8 +278,13 @@ main() {
   require_stack
   resolve_public_name "$requested_name"
 
-  if [[ "$do_activate" -eq 1 && -f "${APP_ROOT}/bootstrap.php" && -f "${STATE_DIR}/steps/deploy" ]]; then
+  repair_broken_deploy
+
+  if [[ "$do_activate" -eq 1 ]]; then
+    install_files_ready || die "Activation resume requires a completed deployment. Re-run install.sh to resume the install."
+    deploy_management_files
     activate
+    apply_optional_theme
     exit 0
   fi
 
@@ -238,9 +294,23 @@ main() {
 
   log "Automas API ${VERSION} on ${OS_ID} ${OS_VERSION_ID}; public ${PUBLIC_URL_PATH}"
   create_dirs
+  preserve_original_legacy_backup
+
+  if ! is_activated && step_done deploy && install_files_ready; then
+    log "Resuming previous installation without repeating deployment, credential provisioning or migrations"
+    deploy_management_files
+    apply_permissions
+    migrate_apache_api_restrictions "${MIGRATE_APACHE_IPS:-0}"
+    apply_install_security_preferences
+    activate
+    apply_optional_theme
+    exit 0
+  fi
+
   backup_current
   replace_legacy_if_needed
   deploy_files
+  migrate_apache_api_restrictions "${MIGRATE_APACHE_IPS:-0}"
   provision_runtime_secrets
   apply_permissions
   provision_api_database
@@ -252,6 +322,15 @@ main() {
   mark_step perms
   apply_install_security_preferences
   activate
+  apply_optional_theme
+}
+
+apply_optional_theme() {
+  if [[ "${INSTALL_AUTOMAS_THEME:-0}" == "1" ]]; then
+    theme_install
+  else
+    theme_update_if_managed
+  fi
 }
 
 main "$@"

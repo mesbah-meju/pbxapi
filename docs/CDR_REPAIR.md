@@ -83,7 +83,6 @@ The installer applies these grants automatically:
 
 ```sql
 GRANT SELECT, ALTER ON asteriskcdrdb.cdr TO 'automasapi_maint'@'localhost';
-GRANT SELECT ON information_schema.* TO 'automasapi_maint'@'localhost';
 ```
 
 The normal API database user must not receive `ALTER`. Manual grant steps are only needed if `AUTOMASAPI_SKIP_CDR_MAINT=1` was set.

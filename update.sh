@@ -24,6 +24,7 @@ stamp="$(date +%Y%m%d%H%M%S)"
 dest="${BACKUP_ROOT}/update-${stamp}"
 mkdir -p "$dest" "$STATE_DIR"
 log "Preserving ${PUBLIC_URL_PATH}, credentials, JWT, AMI and allowlists"
+preserve_original_legacy_backup
 write_backup "$dest"
 echo "$dest" >"${STATE_DIR}/last_update_backup"
 echo "$dest" >"${STATE_DIR}/last_upgrade_backup"

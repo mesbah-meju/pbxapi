@@ -28,6 +28,7 @@ secring.*
 *~
 .DS_Store
 Thumbs.db
+desktop.ini
 
 # Backups and local state
 /backups/

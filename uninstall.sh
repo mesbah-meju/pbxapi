@@ -28,6 +28,10 @@ log "Backup before uninstall: ${dest}"
 write_backup "$dest"
 prune_backups
 
+if declare -F theme_restore >/dev/null 2>&1 && [[ -f "${STATE_DIR}/theme.managed" ]]; then
+  theme_restore
+fi
+
 rm -rf "$PUBLIC_ROOT"
 rm -rf "$APP_ROOT"
 rm -f "$APACHE_CONF" "$CTL_PATH"
@@ -36,7 +40,11 @@ remove_security_hardening
 # Restore original Issabel API when this install replaced /var/www/html/pbxapi.
 if [[ "$PUBLIC_NAME" == "pbxapi" ]]; then
   latest_legacy=""
-  if [[ -f "${STATE_DIR}/last_backup" ]]; then
+  if [[ -f "${ORIGINAL_LEGACY_BACKUP}/pbxapi.tgz" ]]; then
+    latest_legacy="$ORIGINAL_LEGACY_BACKUP"
+  elif [[ -f "${STATE_DIR}/original_issabel_backup" ]]; then
+    latest_legacy="$(tr -d '[:space:]' <"${STATE_DIR}/original_issabel_backup")"
+  elif [[ -f "${STATE_DIR}/last_backup" ]]; then
     latest_legacy="$(tr -d '[:space:]' <"${STATE_DIR}/last_backup")"
   fi
   if [[ -n "$latest_legacy" && -f "${latest_legacy}/pbxapi.tgz" ]]; then

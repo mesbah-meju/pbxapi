@@ -30,14 +30,17 @@ Secure PBX integration gateway by **Automas Technologies**.
 Deploy Automas API from a verified GitHub release package on Issabel 5 / Rocky Linux 8:
 
 ```bash
-bash verify-release.sh automasapi-v1.0.0-rc.2.tar.gz
-tar -xzf automasapi-v1.0.0-rc.2.tar.gz
-cd automasapi-v1.0.0-rc.2
+bash verify-release.sh automasapi-v1.0.0-rc.4.tar.gz
+tar -xzf automasapi-v1.0.0-rc.4.tar.gz
+cd automasapi-v1.0.0-rc.4
 sudo bash install.sh          # fresh install
 sudo bash update.sh           # existing installation
 sudo automasapi-ctl health
 sudo automasapi-ctl trusted-ip status
 sudo automasapi-ctl security status
+# optional Issabel theme:
+# sudo bash install.sh --with-automas-theme
+# sudo automasapi-ctl theme status
 ```
 
 - Application code: `/opt/automasapi`

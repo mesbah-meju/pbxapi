@@ -1,5 +1,28 @@
 # Automas API changelog
 
+## 1.0.0-rc.4 — 2026-12-21
+
+Staging release for Issabel 5.
+
+- File copies install `bootstrap.php` as a file, including recovery from a previous directory copy.
+- Configuration validation ignores commented `CHANGE_ME` placeholders.
+- OS detection no longer overwrites the application `VERSION` value.
+- The invalid `information_schema` maintenance grant is no longer applied.
+- Installed management files include `VERSION` and `manifest.json`.
+- Activation resume no longer repeats deployment, credential provisioning, or migrations.
+- Apache `LimitRequestFields`, `LimitRequestFieldSize`, and `LimitRequestLine` are no longer written in Directory context.
+- Existing Apache API IP restrictions are detected and migrated only with operator approval.
+- The original Issabel API backup is preserved across retries, updates, and backup retention.
+- Health checks verify PHP files, Apache reload success, and API accessibility before activation succeeds.
+- Failed installations can resume without repeating completed work.
+- Installer cleanup runs only after successful activation.
+- Optional Automas Issabel theme management is available with `install.sh --with-automas-theme` and `automasapi-ctl theme install|update|status|restore`.
+- Theme branding is loaded from `/etc/automasapi/theme.conf`, including company name, logos, website, colors, and the current copyright year.
+- Public API install and update leave the current Issabel theme unchanged unless the Automas theme is explicitly requested or already managed.
+- The Automas Issabel theme uses a redesigned login, sidebar, header, and module workspace while keeping the original Automas logos and `favicon.ico`.
+- Theme templates, PHP helpers, and branding configuration files are denied over HTTP.
+- The admin panel stylesheet uses a centralized CSS override file for typography, spacing, sidebar, header, tables, forms, and responsive layout.
+
 ## 1.0.0-rc.3 — 2026-12-21
 
 Staging release for Issabel 5.

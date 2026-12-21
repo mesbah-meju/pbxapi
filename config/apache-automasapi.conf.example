@@ -7,9 +7,6 @@
     AllowOverride All
     Require all denied
     LimitRequestBody 10485760
-    LimitRequestFields 100
-    LimitRequestFieldSize 8190
-    LimitRequestLine 8190
 
     <IfModule mod_headers.c>
         Header always set X-Content-Type-Options "nosniff"

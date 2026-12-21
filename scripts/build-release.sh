@@ -111,6 +111,7 @@ PRODUCTION_DIRS=(
   bin
   docs
   migrations
+  themes
 )
 
 PRODUCTION_DOC_ALLOW=(
@@ -150,6 +151,9 @@ copy_dir_filtered() {
     --exclude='*.bak' \
     --exclude='*.sqlite' \
     --exclude='.env' \
+    --exclude='desktop.ini' \
+    --exclude='Thumbs.db' \
+    --exclude='*.psd' \
     "${exclude_live[@]}" \
     -cf - . | tar -C "$dst" -xf -
 }
@@ -327,6 +331,7 @@ Contents:
   - rollback.sh
   - verify-release.sh
   - bin/automasapi-ctl
+  - Optional Automas Issabel theme sources under themes/automas_issabel
   - Essential docs (INSTALL, COMPATIBILITY, CDR_REPAIR, DISTRIBUTION, RELEASE)
   - CDR contract v4 retrieval, authenticated schema repair, and maintenance provisioning
 
@@ -361,6 +366,7 @@ Automas API ${VERSION} — installation
 Management:
      sudo automasapi-ctl version|status|health|update|rollback
      sudo automasapi-ctl trusted-ip|https|security|firewall
+     sudo automasapi-ctl theme install|update|status|restore
 
 Docs: docs/INSTALL.md, docs/DISTRIBUTION.md, docs/RELEASE.md
 EOF

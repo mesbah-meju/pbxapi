@@ -41,6 +41,10 @@ require_lib() {
   [[ -f "${CONFIG_ROOT}/automasapi.conf" ]] || die "Automas API is not installed"
 }
 
+require_theme_lib() {
+  declare -F theme_install >/dev/null 2>&1 || die "install-lib.sh is required for theme management"
+}
+
 usage() {
   cat <<'EOF'
 Automas API control utility
@@ -57,6 +61,7 @@ Usage: automasapi-ctl <command> [options]
   https enable|disable|status
   security status
   firewall status
+  theme install|update|status|restore
 EOF
 }
 
@@ -98,14 +103,28 @@ cmd_health() {
   check_file public_index "${PUBLIC_ROOT}/index.php"
   check_file config "${CONFIG_ROOT}/automasapi.conf"
   check_file issabel /etc/issabel.conf
-  if [[ -f "${CONFIG_ROOT}/automasapi.conf" ]] && grep -q CHANGE_ME "${CONFIG_ROOT}/automasapi.conf"; then
+  if declare -F config_has_live_placeholders >/dev/null 2>&1 && config_has_live_placeholders "${CONFIG_ROOT}/automasapi.conf"; then
+    echo "FAIL  placeholders"; fail=1
+  elif grep -E -v '^[[:space:]]*(#|;|$)' "${CONFIG_ROOT}/automasapi.conf" 2>/dev/null | grep -q CHANGE_ME; then
     echo "FAIL  placeholders"; fail=1
   else
     echo "PASS  placeholders"
   fi
-  php -l "${APP_ROOT}/bootstrap.php" >/dev/null 2>&1 && echo "PASS  php syntax" || { echo "FAIL  php syntax"; fail=1; }
+  if [[ -f "${APP_ROOT}/bootstrap.php" && ! -d "${APP_ROOT}/bootstrap.php" ]] && php -l "${APP_ROOT}/bootstrap.php" >/dev/null 2>&1; then
+    echo "PASS  php syntax"
+  else
+    echo "FAIL  php syntax"; fail=1
+  fi
+  if [[ -f "${PUBLIC_ROOT}/index.php" && ! -d "${PUBLIC_ROOT}/index.php" ]] && php -l "${PUBLIC_ROOT}/index.php" >/dev/null 2>&1; then
+    echo "PASS  public php syntax"
+  else
+    echo "FAIL  public php syntax"; fail=1
+  fi
   if command -v apachectl >/dev/null 2>&1; then
     apachectl configtest >/dev/null 2>&1 && echo "PASS  apache" || { echo "FAIL  apache"; fail=1; }
+  fi
+  if declare -F check_api_accessible >/dev/null 2>&1; then
+    if check_api_accessible; then echo "PASS  api accessibility"; else echo "FAIL  api accessibility"; fail=1; fi
   fi
   if [[ -f /etc/logrotate.d/automasapi ]]; then
     echo "PASS  logrotate"
@@ -225,6 +244,18 @@ cmd_firewall() {
   esac
 }
 
+cmd_theme() {
+  local action="${1:-status}"
+  require_theme_lib
+  case "$action" in
+    install) need_root; theme_install ;;
+    update) need_root; theme_update ;;
+    status) theme_status ;;
+    restore) need_root; theme_restore ;;
+    *) die "Usage: automasapi-ctl theme install|update|status|restore" ;;
+  esac
+}
+
 main() {
   local cmd="${1:-}"
   shift || true
@@ -239,6 +270,7 @@ main() {
     https) cmd_https "$@" ;;
     security) cmd_security "$@" ;;
     firewall) cmd_firewall "$@" ;;
+    theme) cmd_theme "$@" ;;
     -h|--help|help|"") usage ;;
     *) die "Unknown command: $cmd" ;;
   esac
