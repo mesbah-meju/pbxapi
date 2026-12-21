@@ -51,8 +51,13 @@ class modules extends rest {
         parent::__construct($f3,0,1);
 
         $query = "SELECT data FROM module_xml WHERE id='mod_serialized'";
-        $rows = $this->db->exec($query,array($trunkid));
-        $this->moduleInfo = unserialize($rows[0]['data']);
+        $rows = $this->db->exec($query);
+        if (is_array($rows) && isset($rows[0]['data'])) {
+            $this->moduleInfo = @unserialize($rows[0]['data'], array('allowed_classes' => false));
+        }
+        if (!is_array($this->moduleInfo)) {
+            $this->moduleInfo = array();
+        }
     }
 
     public function getModuleInfo($module='') {

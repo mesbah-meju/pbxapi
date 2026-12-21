@@ -59,6 +59,15 @@ class authorize {
             $this->deny();
         }
 
+        $tokenType = '';
+        if (isset($data->data) && isset($data->data->type)) {
+            $tokenType = (string)$data->data->type;
+        }
+        if ($tokenType === 'refresh' || ($tokenType !== '' && $tokenType !== 'access')) {
+            security::logEvent('authorization_failure', array('reason' => 'refresh_token_used_as_access'));
+            $this->deny();
+        }
+
         $perms = array();
         $name = '';
         if (isset($data->data)) {

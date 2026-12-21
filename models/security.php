@@ -75,6 +75,9 @@ class security {
         $rateDir = $runtime . '/ratelimit';
 
         $f3->set('AUTOMASAPI_ROOT', self::confVal($conf, array('automasapi_root'), '/opt/automasapi'));
+        $publicName = self::confVal($conf, array('automasapi_public_name'), 'pbxapi');
+        $f3->set('PUBLIC_NAME', $publicName);
+        $f3->set('PUBLIC_ROOT', self::confVal($conf, array('automasapi_public_root'), '/var/www/html/' . $publicName));
         $f3->set('AUTOMASAPI_RUNTIME', $runtime);
         $f3->set('AUTOMASAPI_LOG_DIR', $logDir);
         $f3->set('RATE_LIMIT_DIR', $rateDir);
@@ -149,6 +152,12 @@ class security {
 
         $ips = self::parseList(self::confVal($conf, array('automasapi_allowed_ips', 'pbxapiallowedips')), array());
         $f3->set('ALLOWED_IPS', $ips);
+        $ipFilter = strtolower(self::confVal($conf, array('automasapi_ip_filter'), ''));
+        if ($ipFilter === '') {
+            // Legacy installs with a populated allowlist keep enforcement after upgrade.
+            $ipFilter = count($ips) > 0 ? 'enabled' : 'disabled';
+        }
+        $f3->set('IP_FILTER_ENABLED', in_array($ipFilter, array('enabled', '1', 'true', 'yes'), true));
 
         $f3->set('ENABLE_HELP', self::confVal($conf, array('automasapi_enable_help', 'pbxapienablehelp'), '0') === '1');
         $f3->set('AUTH_MAX_ATTEMPTS', self::confInt($conf, array('automasapi_auth_max_attempts', 'pbxapiauthmaxattempts'), self::DEFAULT_AUTH_ATTEMPTS, 1));
@@ -156,7 +165,9 @@ class security {
         $f3->set('MAX_BODY_SIZE', self::confInt($conf, array('automasapi_max_body_size', 'pbxapimaxbodysize'), self::DEFAULT_MAX_BODY, 1024));
         $f3->set('MAX_UPLOAD_SIZE', self::confInt($conf, array('automasapi_max_upload_size', 'pbxapimaxuploadsize'), self::DEFAULT_MAX_UPLOAD, 1024));
         $f3->set('ALLOW_LEGACY_GET_RENEW', self::confVal($conf, array('automasapi_allow_legacy_get_renew'), '1') !== '0');
+        $f3->set('REQUIRE_HTTPS', self::confVal($conf, array('automasapi_require_https'), '0') === '1');
 
+        self::enforceHttps($f3);
         self::enforceRequestSizeLimits($f3);
         self::enforceIpAllowlist($f3);
         self::applyCors($f3);
@@ -199,6 +210,48 @@ class security {
         return count($out) ? $out : $default;
     }
 
+    public static function isHttpsRequest() {
+        if (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off') {
+            return true;
+        }
+        if (!empty($_SERVER['SERVER_PORT']) && (string)$_SERVER['SERVER_PORT'] === '443') {
+            return true;
+        }
+        if (!empty($_SERVER['HTTP_X_FORWARDED_PROTO'])
+            && strtolower((string)$_SERVER['HTTP_X_FORWARDED_PROTO']) === 'https'
+            && !empty($_SERVER['REMOTE_ADDR'])
+            && in_array($_SERVER['REMOTE_ADDR'], array('127.0.0.1', '::1'), true)
+        ) {
+            return true;
+        }
+        return false;
+    }
+
+    public static function enforceHttps($f3) {
+        if (!$f3->get('REQUIRE_HTTPS')) {
+            return;
+        }
+        if (self::isHttpsRequest()) {
+            return;
+        }
+        self::logEvent('rejected_request', array('reason' => 'https_required'));
+        header($_SERVER['SERVER_PROTOCOL'] . ' 403 Forbidden', true, 403);
+        header('Content-Type: application/json;charset=utf-8');
+        echo json_encode(array(
+            'status' => 'fail',
+            'errors' => array(array('status' => '403', 'detail' => 'HTTPS is required'))
+        ));
+        die();
+    }
+
+    public static function safeSqlIdent($name) {
+        $name = (string)$name;
+        if ($name !== '' && preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $name)) {
+            return $name;
+        }
+        return false;
+    }
+
     public static function enforceRequestSizeLimits($f3) {
         $max = intval($f3->get('MAX_BODY_SIZE'));
         $cl = isset($_SERVER['CONTENT_LENGTH']) ? intval($_SERVER['CONTENT_LENGTH']) : 0;
@@ -219,24 +272,32 @@ class security {
     }
 
     public static function enforceIpAllowlist($f3) {
+        if (!$f3->get('IP_FILTER_ENABLED')) {
+            return;
+        }
         $allowed = $f3->get('ALLOWED_IPS');
         if (!is_array($allowed) || count($allowed) === 0) {
             return;
         }
         $ip = self::clientIp();
-        if (!self::ipAllowed($ip, $allowed)) {
-            self::logEvent('authorization_failure', array(
-                'reason' => 'ip_not_allowed',
-                'ip' => $ip
-            ));
-            header($_SERVER['SERVER_PROTOCOL'] . ' 403 Forbidden', true, 403);
-            header('Content-Type: application/json;charset=utf-8');
-            echo json_encode(array(
-                'status' => 'fail',
-                'errors' => array(array('status' => '403', 'detail' => 'Client address is not permitted'))
-            ));
-            die();
+        if (self::isLocalAddress($ip) || self::ipAllowed($ip, $allowed)) {
+            return;
         }
+        self::logEvent('authorization_failure', array(
+            'reason' => 'ip_not_allowed',
+            'ip' => $ip
+        ));
+        header($_SERVER['SERVER_PROTOCOL'] . ' 403 Forbidden', true, 403);
+        header('Content-Type: application/json;charset=utf-8');
+        echo json_encode(array(
+            'status' => 'fail',
+            'errors' => array(array('status' => '403', 'detail' => 'Client address is not permitted'))
+        ));
+        die();
+    }
+
+    public static function isLocalAddress($ip) {
+        return in_array((string)$ip, array('127.0.0.1', '::1'), true);
     }
 
     public static function clientIp() {
@@ -256,31 +317,45 @@ class security {
                 if (self::ipInCidr($ip, $entry)) {
                     return true;
                 }
-            } elseif ($ip === $entry) {
+            } elseif (self::ipsEqual($ip, $entry)) {
                 return true;
             }
         }
         return false;
     }
 
+    public static function ipsEqual($left, $right) {
+        $a = @inet_pton((string)$left);
+        $b = @inet_pton((string)$right);
+        return $a !== false && $b !== false && $a === $b;
+    }
+
     public static function ipInCidr($ip, $cidr) {
         $parts = explode('/', $cidr, 2);
-        if (count($parts) !== 2) {
+        if (count($parts) !== 2 || !ctype_digit((string)$parts[1])) {
             return false;
         }
         $subnet = $parts[0];
         $mask = intval($parts[1]);
-        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false
-            || filter_var($subnet, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false) {
+        $ipBin = @inet_pton((string)$ip);
+        $subnetBin = @inet_pton((string)$subnet);
+        if ($ipBin === false || $subnetBin === false || strlen($ipBin) !== strlen($subnetBin)) {
             return false;
         }
-        if ($mask < 0 || $mask > 32) {
+        $max = strlen($ipBin) * 8;
+        if ($mask < 0 || $mask > $max) {
             return false;
         }
-        $ipLong = ip2long($ip);
-        $subnetLong = ip2long($subnet);
-        $maskLong = $mask === 0 ? 0 : (~0 << (32 - $mask));
-        return ($ipLong & $maskLong) === ($subnetLong & $maskLong);
+        $bytes = intdiv($mask, 8);
+        $bits = $mask % 8;
+        if ($bytes > 0 && substr($ipBin, 0, $bytes) !== substr($subnetBin, 0, $bytes)) {
+            return false;
+        }
+        if ($bits === 0) {
+            return true;
+        }
+        $maskByte = (0xFF << (8 - $bits)) & 0xFF;
+        return (ord($ipBin[$bytes]) & $maskByte) === (ord($subnetBin[$bytes]) & $maskByte);
     }
 
     public static function applyCors($f3) {
@@ -589,6 +664,22 @@ class security {
             return false;
         }
         return $parentReal . '/' . basename($candidate);
+    }
+
+    public static function isWavUpload($path) {
+        if (!is_string($path) || $path === '' || !is_file($path) || !is_readable($path)) {
+            return false;
+        }
+        $fh = @fopen($path, 'rb');
+        if ($fh === false) {
+            return false;
+        }
+        $header = fread($fh, 12);
+        fclose($fh);
+        return is_string($header)
+            && strlen($header) === 12
+            && substr($header, 0, 4) === 'RIFF'
+            && substr($header, 8, 4) === 'WAVE';
     }
 
     public static function runSoxConvert($inputWav, $outputWav) {

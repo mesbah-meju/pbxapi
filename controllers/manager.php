@@ -255,11 +255,10 @@ class manager extends asmanager {
                 $res = $this->ami->QueueAdd($queue,$interface,$penalty,$paused,$membername,$stateinterface);
 
                 header('Content-Type: application/json');
-                if($res['Response']=='Success') {
-                    echo "{\"status\":\"ok\", \"message\":\"".$res['Message']."\"}";
-                } else {
-                    echo "{\"status\":\"error\", \"message\":\"".$res['Message']."\"}";
-                }
+                echo json_encode(array(
+                    'status' => ($res['Response']=='Success') ? 'ok' : 'error',
+                    'message' => isset($res['Message']) ? $res['Message'] : ''
+                ));
 
                 break;
 
@@ -271,11 +270,10 @@ class manager extends asmanager {
                 $res = $this->ami->QueueRemove($queue,$interface);
 
                 header('Content-Type: application/json');
-                if($res['Response']=='Success') {
-                    echo "{\"status\":\"ok\", \"message\":\"".$res['Message']."\"}";
-                } else {
-                    echo "{\"status\":\"error\", \"message\":\"".$res['Message']."\"}";
-                }
+                echo json_encode(array(
+                    'status' => ($res['Response']=='Success') ? 'ok' : 'error',
+                    'message' => isset($res['Message']) ? $res['Message'] : ''
+                ));
                 break;
 
             case "queuepause":
@@ -286,11 +284,10 @@ class manager extends asmanager {
                 $res = $this->ami->QueuePause($queue,$interface);
 
                 header('Content-Type: application/json');
-                if($res['Response']=='Success') {
-                    echo "{\"status\":\"ok\", \"message\":\"".$res['Message']."\"}";
-                } else {
-                    echo "{\"status\":\"error\", \"message\":\"".$res['Message']."\"}";
-                }
+                echo json_encode(array(
+                    'status' => ($res['Response']=='Success') ? 'ok' : 'error',
+                    'message' => isset($res['Message']) ? $res['Message'] : ''
+                ));
                 break;
 
             case "queueunpause":
@@ -301,11 +298,10 @@ class manager extends asmanager {
                 $res = $this->ami->QueueUnpause($queue,$interface);
 
                 header('Content-Type: application/json');
-                if($res['Response']=='Success') {
-                    echo "{\"status\":\"ok\", \"message\":\"".$res['Message']."\"}";
-                } else {
-                    echo "{\"status\":\"error\", \"message\":\"".$res['Message']."\"}";
-                }
+                echo json_encode(array(
+                    'status' => ($res['Response']=='Success') ? 'ok' : 'error',
+                    'message' => isset($res['Message']) ? $res['Message'] : ''
+                ));
                 break;
 
             case "queuelog":
@@ -318,11 +314,10 @@ class manager extends asmanager {
                 $params['Message']   = $f3->get('REQUEST.message');
                 $res = $this->ami->QueueLog($params);
                 header('Content-Type: application/json');
-                if($res['Response']=='Success') {
-                    echo "{\"status\":\"ok\", \"message\":\"".$res['Message']."\"}";
-                } else {
-                    echo "{\"status\":\"error\", \"message\":\"".$res['Message']."\"}";
-                }
+                echo json_encode(array(
+                    'status' => ($res['Response']=='Success') ? 'ok' : 'error',
+                    'message' => isset($res['Message']) ? $res['Message'] : ''
+                ));
                 break;
 
             case "userevent":
@@ -337,11 +332,10 @@ class manager extends asmanager {
                 header('Content-Type: application/json');
                 if($event<>'') {
                     $res = $this->ami->UserEvent($event,$params);
-                    if($res['Response']=='Success') {
-                        echo "{\"status\":\"ok\", \"message\":\"".$res['Message']."\"}";
-                    } else {
-                        echo "{\"status\":\"error\", \"message\":\"".$res['Message']."\"}";
-                    }
+                    echo json_encode(array(
+                        'status' => ($res['Response']=='Success') ? 'ok' : 'error',
+                        'message' => isset($res['Message']) ? $res['Message'] : ''
+                    ));
                 } else {
                     echo "{\"status\":\"error\", \"message\":\"No event header specified\"}";
                 }
@@ -351,11 +345,10 @@ class manager extends asmanager {
 
                 $res = $this->ami->Reload();
                 header('Content-Type: application/json');
-                if($res['Response']=='Success') {
-                    echo "{\"status\":\"ok\", \"message\":\"".$res['Message']."\"}";
-                } else {
-                    echo "{\"status\":\"error\", \"message\":\"".$res['Message']."\"}";
-                }
+                echo json_encode(array(
+                    'status' => ($res['Response']=='Success') ? 'ok' : 'error',
+                    'message' => isset($res['Message']) ? $res['Message'] : ''
+                ));
                 break;
 
             case "hangup":
@@ -366,11 +359,10 @@ class manager extends asmanager {
                 $res = $this->ami->Hangup($channel,$cause);
 
                 header('Content-Type: application/json');
-                if($res['Response']=='Success') {
-                    echo "{\"status\":\"ok\", \"message\":\"".$res['Message']."\"}";
-                } else {
-                    echo "{\"status\":\"error\", \"message\":\"".$res['Message']."\"}";
-                }
+                echo json_encode(array(
+                    'status' => ($res['Response']=='Success') ? 'ok' : 'error',
+                    'message' => isset($res['Message']) ? $res['Message'] : ''
+                ));
                 break;
 
             case "getvar":
@@ -381,11 +373,16 @@ class manager extends asmanager {
                 $res = $this->ami->GetVar($channel,$variable);
                 header('Content-Type: application/json');
                 if($res['Response']=='Success') {
-                    $var = $res['Variable'];
-                    $val = $res['Value'];
-                    echo "{\"status\":\"ok\", \"variable\":\"$var\",\"value\":\"$val\"}";
+                    echo json_encode(array(
+                        'status' => 'ok',
+                        'variable' => isset($res['Variable']) ? $res['Variable'] : '',
+                        'value' => isset($res['Value']) ? $res['Value'] : ''
+                    ));
                 } else {
-                    echo "{\"status\":\"error\", \"message\":\"".$res['Message']."\"}";
+                    echo json_encode(array(
+                        'status' => 'error',
+                        'message' => isset($res['Message']) ? $res['Message'] : ''
+                    ));
                 }
                 break;
 
@@ -406,9 +403,9 @@ class manager extends asmanager {
 
                 header('Content-Type: application/json');
                 if($res['Response']=='Success') {
-                    echo "{\"status\":\"ok\", \"message\":\"".$res['Message']."\"}";
+                    echo json_encode(array('status' => 'ok', 'message' => isset($res['Message']) ? $res['Message'] : ''));
                 } else {
-                    echo "{\"status\":\"error\", \"message\":\"".$res['Message']."\"}";
+                    echo json_encode(array('status' => 'error', 'message' => isset($res['Message']) ? $res['Message'] : ''));
                 }
                 break;
 

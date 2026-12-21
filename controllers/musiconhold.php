@@ -37,25 +37,41 @@ class musiconhold extends rest {
         if ($path === null) {
             $path = self::MOH_BASE;
         }
+        $baseReal = realpath($path);
         $moh  = array();
         $moh['default']=array();
 
         $ignore = array('.','..','CVS');
 
-        if (is_dir($path)){
-            if ($handle = opendir($path)){
+        if ($baseReal !== false && is_dir($baseReal)){
+            if ($handle = opendir($baseReal)){
                 while (false !== ($file = readdir($handle))){
                     if ( !in_array($file,$ignore) && substr($file,0,1)<>'.' || $file=='.random') {
-                        if (is_dir("$path/$file")) {
+                        $child = realpath($baseReal . '/' . $file);
+                        if ($child === false) {
+                            continue;
+                        }
+                        if ($child !== $baseReal && strpos($child, $baseReal . DIRECTORY_SEPARATOR) !== 0 && strpos($child, $baseReal . '/') !== 0) {
+                            continue;
+                        }
+                        if (is_dir($child)) {
                             $moh[$file] = array();
-                            if ($handle2 = opendir("$path/$file")){
+                            if ($handle2 = opendir($child)){
                                 while (false !== ($file2 = readdir($handle2))){
                                     if ( !in_array($file2,$ignore) && substr($file2,0,1)<>'.' || $file2=='.random' ) {
-                                        if (!is_dir("$path/$file/$file2")) {
+                                        $nested = realpath($child . '/' . $file2);
+                                        if ($nested === false) {
+                                            continue;
+                                        }
+                                        if ($nested !== $baseReal && strpos($nested, $baseReal . DIRECTORY_SEPARATOR) !== 0 && strpos($nested, $baseReal . '/') !== 0) {
+                                            continue;
+                                        }
+                                        if (!is_dir($nested)) {
                                             $moh[$file][]=$file2;
                                         }
                                     }
                                 }
+                                closedir($handle2);
                             }
 
                         } else {
@@ -245,6 +261,10 @@ class musiconhold extends rest {
         }
 
         $tmp = $FILES['file']['tmp_name'];
+        if (!is_uploaded_file($tmp) || !security::isWavUpload($tmp)) {
+            $errors[]=array('status'=>'422','detail'=>'Only wav files with safe names are supported');
+            $this->dieWithErrors($errors);
+        }
         $actualfilename = $FILES['file']['name'];
         $ext = strtolower(pathinfo($actualfilename, PATHINFO_EXTENSION));
         $fname = isset($input['filename']) ? $input['filename'] : $FILES['file']['name'];

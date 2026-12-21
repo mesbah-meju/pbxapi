@@ -1,0 +1,10 @@
+# Automas API Fail2ban jail. Does not modify existing jails.
+[automasapi]
+enabled  = true
+filter   = automasapi
+logpath  = /var/log/automasapi/security.log
+backend  = auto
+maxretry = 5
+findtime = 300
+bantime  = 600
+action   = %(action_)s

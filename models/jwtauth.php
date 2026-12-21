@@ -114,6 +114,7 @@ class jwtauth {
             'iat' => $time,
             'exp' => $time + $exp,
             'data' => array(
+                'type' => 'access',
                 'name' => $auth['user'],
                 'permissions' => array_values($permissions)
             )
@@ -223,7 +224,15 @@ class jwtauth {
         if (!is_array($claimData)) {
             $claimData = array();
         }
+        // New tokens mark refresh credentials explicitly. Legacy tokens without a type claim remain accepted.
+        if (isset($claimData['type']) && (string)$claimData['type'] !== 'refresh') {
+            security::logEvent('authentication_failure', array('reason' => 'renew_token_not_refresh'));
+            header('Content-Type: application/json;charset=utf-8');
+            echo json_encode(array('status' => 'unauthorized'));
+            die();
+        }
         unset($claimData['type']);
+        $claimData['type'] = 'access';
         if (empty($claimData['permissions'])) {
             $defaults = $f3->get('API_DEFAULT_PERMISSIONS');
             $claimData['permissions'] = is_array($defaults) ? array_values($defaults) : array();

@@ -2,7 +2,7 @@ Options -Indexes
 DirectoryIndex index.html index.php
 
 <IfModule mod_authz_core.c>
-  <FilesMatch "(?i)\.(md|sql|bak|old|orig|save|swp|dist|example|inc|ini|conf|log|yml|yaml|json|lock|sh)$">
+  <FilesMatch "(?i)\.(md|sql|bak|old|orig|save|swp|dist|example|inc|ini|conf|log|yml|yaml|json|lock|sh|env)$">
     Require all denied
   </FilesMatch>
 </IfModule>

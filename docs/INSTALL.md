@@ -2,78 +2,48 @@
 
 **Product:** Automas API  
 **Vendor:** Automas Technologies  
-**Public URL:** `https://PBX_DOMAIN/automasapi`
+**Default public URL:** `https://PBX_DOMAIN/pbxapi`
 
 ## Directory layout
 
 | Path | Purpose |
 |------|---------|
-| `/opt/automasapi/` | Private application source (not writable by PHP) |
-| `/var/www/html/automasapi/` | Public entry and landing page only |
+| `/opt/automasapi/` | Private application source |
+| `/var/www/html/pbxapi/` | Default public entry. Existing installs keep their current public directory |
 | `/etc/automasapi/` | Protected configuration |
-| `/var/lib/automasapi/` | Runtime data (rate limits, install state) |
-| `/var/lib/automasapi/backups/` | Protected backups |
+| `/var/lib/automasapi/` | Runtime data and install state |
+| `/var/lib/automasapi/backups/` | Protected backups, retained to the configured limit |
 | `/var/log/automasapi/` | Security and install logs |
-
-## Prerequisites
-
-- Issabel 5 / Rocky Linux 8
-- Apache with `mod_rewrite`
-- PHP 7.4+
-- MariaDB/MySQL
-- Root shell on the PBX host
-- Trusted backend IP list for ERP / e-commerce clients
 
 ## Install
 
-Prefer a verified GitHub release archive (`docs/DISTRIBUTION.md`). From an extracted package:
-
 ```bash
 cd /path/to/automasapi-vVERSION
-chmod +x install.sh update.sh uninstall.sh rollback.sh verify-release.sh bin/automasapi-ctl
 sudo bash install.sh
+# optional custom public name on a fresh install:
+# sudo bash install.sh --public-name customapi
+# optional trusted IPs and HTTPS:
+# sudo bash install.sh --trusted-ip 203.0.113.10 --trusted-ip 2001:db8::/32 --enable-ip-filter --https
 ```
 
-Edit `/etc/automasapi/automasapi.conf`:
+The installer detects the OS, Issabel, Apache, PHP, Asterisk, MariaDB and required packages. It verifies package checksums before changing server files, generates missing database/JWT/maintenance secrets, creates least-privilege database users, prepares compatible schema, enables the public API, configures log rotation and Fail2ban, and applies additive firewall allows for detected service ports. Fresh install and update require no routine post-installation commands.
 
-1. Set `automasapi_db_user` / `automasapi_db_pass` (dedicated DB user, not root).
-2. Set `automasapi_jwt_secret` (Base64 of ≥32 random bytes).
-3. Set `automasapi_allowed_ips` to trusted backends.
-4. Optionally set dedicated `automasapi_auth_user` / `automasapi_auth_hash`.
-5. CDR maintenance credentials and the unique approval secret are provisioned automatically. Repair still requires an authenticated administrator and explicit confirmation (`confirm=apply-cdr-schema-repair` or the Automas JSON approval fields). See `docs/CDR_REPAIR.md`.
+AMI authentication uses the existing Issabel AMI admin account from `/etc/issabel.conf`.
 
-AMI authentication and AMI operations use the existing Issabel AMI admin account from `/etc/issabel.conf` (`admin` + `amiadminpwd`). The installer does not create AMI users, set AMI passwords, or change AMI permissions.
-
-Apply DB grants (optional automation):
+Optional disruptive firewall policy changes require explicit operator approval:
 
 ```bash
-sudo AUTOMASAPI_APPLY_DB=1 ./install.sh
+sudo touch /var/lib/automasapi/install-state/firewall.approved
+sudo bash install.sh --apply-firewall
 ```
 
-Activate only after explicit approval:
-
-```bash
-sudo touch /var/lib/automasapi/install-state/activation.approved
-sudo ./install.sh --activate
-```
-
-Remove the legacy API directory only after verification:
-
-```bash
-sudo touch /var/lib/automasapi/install-state/legacy-removal.approved
-sudo ./install.sh --remove-legacy
-```
-
-## Update (existing installations)
+## Update
 
 ```bash
 sudo bash update.sh
-# or: sudo automasapi-ctl update --package /path/to/automasapi-vVERSION
 ```
 
-Preserves `/etc/automasapi/automasapi.conf` (credentials, JWT, trusted IPs, CDR repair), Issabel AMI credentials, API database grants, and PBX data. Missing CDR keys are appended only when absent. The dedicated CDR maintenance account, table-level grants, and approval secret are provisioned when missing; existing secrets are never overwritten. Backs up the previous tree and re-applies the legacy HTTP deny if a package manager restores `/var/www/html/pbxapi`.
-
-`upgrade.sh` remains as a compatibility wrapper that calls `update.sh`.
+Updates preserve the existing public URL, credentials, JWT, AMI settings, IP allowlists and valid database secrets. `upgrade.sh` calls `update.sh`.
 
 ## Management CLI
 
@@ -83,7 +53,20 @@ sudo automasapi-ctl status
 sudo automasapi-ctl health
 sudo automasapi-ctl rollback --list
 sudo automasapi-ctl rollback --latest --confirm
+sudo automasapi-ctl trusted-ip list
+sudo automasapi-ctl trusted-ip add 203.0.113.10 2001:db8::10
+sudo automasapi-ctl trusted-ip remove 203.0.113.10
+sudo automasapi-ctl trusted-ip status
+sudo automasapi-ctl trusted-ip enable
+sudo automasapi-ctl trusted-ip disable
+sudo automasapi-ctl https enable
+sudo automasapi-ctl https disable
+sudo automasapi-ctl https status
+sudo automasapi-ctl security status
+sudo automasapi-ctl firewall status
 ```
+
+Trusted IP rules apply only to API access. SIP, RTP, AMI, WebRTC and SSH firewall rules stay unchanged. Enabling the filter or removing an address is refused when the current SSH operator address would lose API access.
 
 ## Uninstall
 
@@ -92,18 +75,12 @@ sudo touch /var/lib/automasapi/install-state/uninstall.approved
 sudo ./uninstall.sh
 ```
 
-Does not automatically re-enable legacy API HTTP access.
+When the install replaced `/var/www/html/pbxapi`, uninstall restores the original Issabel API from the preinstall backup.
 
 ## Rollback
 
 ```bash
 sudo bash rollback.sh --latest --confirm
-# or: sudo automasapi-ctl rollback --backup /var/lib/automasapi/backups/update-… --confirm
 ```
 
-Restores `/opt/automasapi` and `/var/www/html/automasapi` from a protected backup.  
-Config restore requires `--restore-config`. Legacy HTTP is never re-enabled automatically.
-
-## Package checksums
-
-Release packages should populate `checksums.sha256` with SHA-256 digests for distributable files. When digests are present, `install.sh` verifies them before activation. When absent, the installer records a post-install inventory under `/var/lib/automasapi/install-state/`.
+Updates and rollbacks keep the current trusted IP and HTTPS settings. `--restore-config` restores an earlier configuration snapshot.

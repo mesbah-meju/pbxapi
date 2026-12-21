@@ -107,11 +107,10 @@ bash verify-release.sh --require-signature --key keys/automasapi-release-public.
 ```bash
 cd automasapi-v1.0.0-rc.2
 sudo bash install.sh
-sudo vi /etc/automasapi/automasapi.conf   # DB user, JWT secret, allowed IPs
-sudo touch /var/lib/automasapi/install-state/activation.approved
-sudo bash install.sh --activate
 sudo automasapi-ctl health
 ```
+
+The installer generates missing secrets, runs health checks, then enables the public API. Log rotation, Fail2ban, and additive firewall allows are configured automatically. Trusted IPs and HTTPS can be set during install or later with `automasapi-ctl`. Disruptive firewall policy changes still require `firewall.approved`.
 
 AMI uses existing Issabel `admin` + `amiadminpwd`. See `docs/INSTALL.md`.
 

@@ -67,29 +67,22 @@ class rest {
 
         if($sql_mapper==1) {
 
-            $query = "DESC ".$this->table;
-            try {
-                $this->db->exec($query);
-            } catch(\PDOException $e) {
+            if (security::safeSqlIdent($this->table) === false
+                || security::safeSqlIdent($this->id_field) === false) {
                 $this->module_installed = false;
+            } else {
+                $query = "DESC `".$this->table."`";
+                try {
+                    $this->db->exec($query);
+                } catch(\PDOException $e) {
+                    $this->module_installed = false;
+                }
             }
 
         }
 
         if($sql_mapper==1 && $this->module_installed == true) {
-            // some tables needs to be modified, prepared before SQL mapper will work
-            // like adding a primary key or an index
-            if(isset($this->sql_preparation_queries)) {
-                if(is_array($this->sql_preparation_queries)) { 
-                    foreach($this->sql_preparation_queries as $query) {
-                        try {
-                            $this->db->exec($query);
-                        } catch(Exception $e) {
-                            // Ignore error 
-                        }
-                    }
-                }
-            }
+            // Schema preparation is installer-managed. Requests never ALTER tables.
 
             try {
                 $this->data = new DB\SQL\Mapper($this->db,$this->table);
@@ -281,7 +274,12 @@ class rest {
                 $strcond=array();
                 $conditionfields = preg_split("/,/",$this->special_unique_condition);
                 foreach($conditionfields as $field) {
-                   $strcond[] = "$field=?";
+                   $field = security::safeSqlIdent(trim($field));
+                   if ($field === false) {
+                        $errors[]=array('status'=>'500','detail'=>'Invalid resource identifier');
+                        $this->dieWithErrors($errors);
+                   }
+                   $strcond[] = "`$field`=?";
                 }
 
                 $condparameters = preg_split("/\^/",$f3->get('PARAMS.id'), count($conditionfields));
@@ -380,9 +378,15 @@ class rest {
         // Get next extension number from proper table, filling gaps if any and only if extension was not specified
         $extenfield = $this->extension_field;
         if($extenfield<>'' && !isset($input['extension'])) {
-            $query = "SELECT cast($extenfield AS unsigned)+1 AS extension FROM ".$this->table." mo WHERE NOT EXISTS ";
-            $query.= "(SELECT NULL FROM ".$this->table." mi WHERE cast(mi.$extenfield AS unsigned) = CAST(mo.$extenfield AS unsigned)+ 1) ";
-            $query.= "ORDER BY CAST($extenfield AS unsigned) LIMIT 1";
+            $extenfield = security::safeSqlIdent($extenfield);
+            $tableIdent = security::safeSqlIdent($this->table);
+            if ($extenfield === false || $tableIdent === false) {
+                $errors[]=array('status'=>'500','detail'=>'Invalid resource identifier');
+                $this->dieWithErrors($errors);
+            }
+            $query = "SELECT cast(`$extenfield` AS unsigned)+1 AS extension FROM `".$tableIdent."` mo WHERE NOT EXISTS ";
+            $query.= "(SELECT NULL FROM `".$tableIdent."` mi WHERE cast(mi.`$extenfield` AS unsigned) = CAST(mo.`$extenfield` AS unsigned)+ 1) ";
+            $query.= "ORDER BY CAST(`$extenfield` AS unsigned) LIMIT 1";
             $rows  = $this->db->exec($query);
             $EXTEN = $rows[0]['extension'];
             if($EXTEN=='') { $EXTEN=$this->initial_exten_n; }
@@ -480,7 +484,12 @@ class rest {
             $strcond=array();
             $conditionfields = preg_split("/,/",$this->special_unique_condition);
             foreach($conditionfields as $field) {
-               $strcond[] = "$field=?";
+               $field = security::safeSqlIdent(trim($field));
+               if ($field === false) {
+                    $errors[]=array('status'=>'500','detail'=>'Invalid resource identifier');
+                    $this->dieWithErrors($errors);
+               }
+               $strcond[] = "`$field`=?";
             }
 
             // Keep empty trailing segment (DID with no CID → "extension^") as a real bind value.
@@ -577,7 +586,12 @@ class rest {
                 $strcond=array();
                 $conditionfields = preg_split("/,/",$this->special_unique_condition);
                 foreach($conditionfields as $field) {
-                   $strcond[] = "$field=?";
+                   $field = security::safeSqlIdent(trim($field));
+                   if ($field === false) {
+                        $errors[]=array('status'=>'500','detail'=>'Invalid resource identifier');
+                        $this->dieWithErrors($errors);
+                   }
+                   $strcond[] = "`$field`=?";
                 }
 
                 $condparameters = preg_split("/\^/",$oneid, count($conditionfields));
@@ -606,7 +620,13 @@ class rest {
                 $this->data->erase();
             } catch(\PDOException $e) {
 
-                $query = "DELETE FROM ".$this->table." WHERE `".$this->id_field."`=?";
+                $tableIdent = security::safeSqlIdent($this->table);
+                $idIdent = security::safeSqlIdent($this->id_field);
+                if ($tableIdent === false || $idIdent === false) {
+                    $errors[]=array('status'=>'500','detail'=>'Invalid resource identifier');
+                    $this->dieWithErrors($errors);
+                }
+                $query = "DELETE FROM `".$tableIdent."` WHERE `".$idIdent."`=?";
                 try {
                     $this->db->exec($query,array($oneid));
                 } catch(\PDOException $e) {
@@ -638,15 +658,25 @@ class rest {
         if(preg_match("/,/",$this->search_field)) {
             $parts = preg_split("/,/",$this->search_field);
             $sfields = array();
+            $sterms = array();
             foreach($parts as $myfield) {
-                $sfields[] = $myfield.' LIKE ? ';
+                $myfield = security::safeSqlIdent(trim($myfield));
+                if ($myfield === false) {
+                    $errors[]=array('status'=>'500','detail'=>'Invalid resource identifier');
+                    $this->dieWithErrors($errors);
+                }
+                $sfields[] = '`'.$myfield.'` LIKE ? ';
                 $sterms[] = "%".$f3->get('PARAMS.term')."%";
             }
             $ffield = implode(" OR ",$sfields);
             $list = $this->data->find(array($ffield,$sterms));
         } else {
-            // search on one field only
-            $list = $this->data->find(array($this->search_field.' LIKE ?',"%".$f3->get('PARAMS.term')."%"));
+            $searchField = security::safeSqlIdent($this->search_field);
+            if ($searchField === false) {
+                $errors[]=array('status'=>'500','detail'=>'Invalid resource identifier');
+                $this->dieWithErrors($errors);
+            }
+            $list = $this->data->find(array('`'.$searchField.'` LIKE ?',"%".$f3->get('PARAMS.term')."%"));
         }
 
         $results = array();

@@ -1,42 +1,31 @@
 #!/usr/bin/env bash
-# Automas API rollback — restore application and public trees from a protected backup.
-# Does not re-enable legacy API HTTP access. Config restore is explicit.
+# Restore application, public tree and optionally config from a protected backup.
 set -euo pipefail
 
-STATE_DIR="/var/lib/automasapi/install-state"
-BACKUP_ROOT="/var/lib/automasapi/backups"
-APP_ROOT="/opt/automasapi"
-PUBLIC_ROOT="/var/www/html/automasapi"
-CONFIG_ROOT="/etc/automasapi"
-LOG_FILE="/var/log/automasapi/rollback.log"
-LEGACY_DENY_CONF="/etc/httpd/conf.d/automasapi-legacy-pbxapi-deny.conf"
+PKG_DIR="$(cd "$(dirname "$0")" && pwd)"
+if [[ -f "${PKG_DIR}/install-lib.sh" ]]; then
+  # shellcheck disable=SC1091
+  source "${PKG_DIR}/install-lib.sh"
+elif [[ -f /usr/local/share/automasapi/install-lib.sh ]]; then
+  # shellcheck disable=SC1091
+  source /usr/local/share/automasapi/install-lib.sh
+fi
 
+LOG_FILE="${LOG_ROOT}/rollback.log"
 BACKUP=""
 CONFIRM=0
 RESTORE_CONFIG=0
 LIST=0
 
 die() { echo "ERROR: $*" >&2; exit 1; }
-log() { mkdir -p "$(dirname "$LOG_FILE")"; echo "[$(date -Is)] $*" | tee -a "$LOG_FILE"; }
+log() { mkdir -p "$(dirname "$LOG_FILE")"; echo "[$(date -Is)] $*" >>"$LOG_FILE"; echo "$*"; }
 
 usage() {
   cat <<'EOF'
 Usage:
   bash rollback.sh --list
-  bash rollback.sh --backup /var/lib/automasapi/backups/update-YYYYMMDDHHMMSS --confirm
   bash rollback.sh --latest --confirm [--restore-config]
-
-Options:
-  --list              List available backups
-  --backup PATH       Backup directory to restore
-  --latest            Use last_update_backup / last_upgrade_backup
-  --confirm           Required to apply restore
-  --restore-config    Also restore /etc/automasapi from backup (dangerous)
-  -h, --help          Show help
-
-Restores /opt/automasapi and /var/www/html/automasapi by default.
-Does not start/stop services beyond Apache reload after restore.
-Does not re-enable legacy /pbxapi HTTP access.
+  bash rollback.sh --backup PATH --confirm [--restore-config]
 EOF
 }
 
@@ -64,64 +53,64 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ "$(id -u)" -eq 0 ]] || die "Run as root"
+detect_runtime
+resolve_public_name ""
 
 if [[ "$LIST" -eq 1 ]]; then
   echo "Backups under ${BACKUP_ROOT}:"
   if [[ -d "$BACKUP_ROOT" ]]; then
-    find "$BACKUP_ROOT" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null \
-      | sort || ls -1 "$BACKUP_ROOT"
+    find "$BACKUP_ROOT" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | sort || ls -1 "$BACKUP_ROOT"
   else
     echo "(none)"
   fi
   exit 0
 fi
 
-[[ -n "$BACKUP" ]] || die "Specify --backup PATH or --latest (see --help)"
+[[ -n "$BACKUP" ]] || die "Specify --backup PATH or --latest"
 [[ -d "$BACKUP" ]] || die "Backup directory not found: $BACKUP"
-[[ -f "${BACKUP}/opt-automasapi.tgz" ]] || die "Missing ${BACKUP}/opt-automasapi.tgz"
-[[ -f "${BACKUP}/html-automasapi.tgz" ]] || die "Missing ${BACKUP}/html-automasapi.tgz"
+
+if [[ -f "${BACKUP}/backup.meta" ]]; then
+  # shellcheck disable=SC1091
+  source "${BACKUP}/backup.meta"
+fi
+
+html_archive=""
+if [[ -f "${BACKUP}/html-public.tgz" ]]; then
+  html_archive="${BACKUP}/html-public.tgz"
+elif [[ -f "${BACKUP}/html-automasapi.tgz" ]]; then
+  html_archive="${BACKUP}/html-automasapi.tgz"
+  PUBLIC_ROOT="/var/www/html/automasapi"
+fi
+
+[[ -f "${BACKUP}/opt-automasapi.tgz" ]] || die "Missing opt-automasapi.tgz"
+[[ -n "$html_archive" ]] || die "Missing public HTML backup"
 
 if [[ "$CONFIRM" -ne 1 ]]; then
-  echo "Plan: restore app from ${BACKUP}"
-  echo "  - ${APP_ROOT} from opt-automasapi.tgz"
-  echo "  - ${PUBLIC_ROOT} from html-automasapi.tgz"
-  [[ "$RESTORE_CONFIG" -eq 1 ]] && echo "  - ${CONFIG_ROOT} from etc-automasapi.tgz"
+  echo "Plan: restore from ${BACKUP}"
+  echo "  - ${APP_ROOT}"
+  echo "  - ${PUBLIC_ROOT}"
+  [[ "$RESTORE_CONFIG" -eq 1 ]] && echo "  - ${CONFIG_ROOT}"
   echo "Re-run with --confirm to apply."
   exit 0
 fi
 
 log "Rolling back from ${BACKUP}"
-mkdir -p "$(dirname "$APP_ROOT")" "$(dirname "$PUBLIC_ROOT")"
-
 rm -rf "$APP_ROOT"
 tar -C / -xzf "${BACKUP}/opt-automasapi.tgz"
-log "Restored ${APP_ROOT}"
-
 rm -rf "$PUBLIC_ROOT"
-tar -C / -xzf "${BACKUP}/html-automasapi.tgz"
-log "Restored ${PUBLIC_ROOT}"
+tar -C / -xzf "$html_archive"
 
 if [[ "$RESTORE_CONFIG" -eq 1 ]]; then
-  [[ -f "${BACKUP}/etc-automasapi.tgz" ]] || die "Missing etc-automasapi.tgz for --restore-config"
+  [[ -f "${BACKUP}/etc-automasapi.tgz" ]] || die "Missing etc-automasapi.tgz"
   tar -C / -xzf "${BACKUP}/etc-automasapi.tgz"
-  log "Restored ${CONFIG_ROOT}"
 fi
 
-# Keep legacy deny in place
-if [[ -d /var/www/html/pbxapi && ! -f "$LEGACY_DENY_CONF" ]]; then
-  cat >"$LEGACY_DENY_CONF" <<'EOF'
-# Managed by Automas API — denies public access to the legacy API path.
-<Directory "/var/www/html/pbxapi">
-    Require all denied
-</Directory>
-EOF
-  log "Re-asserted legacy HTTP deny"
-fi
-
-if command -v apachectl >/dev/null; then
-  apachectl configtest || die "Apache configtest failed after rollback"
-fi
-systemctl reload httpd 2>/dev/null || systemctl reload apache2 2>/dev/null || true
-
-log "Automas API rollback complete"
+# If this backup captured the original Issabel API and the current public path is not /pbxapi,
+# leave the restored original archive unused unless config restore requests it.
+detect_runtime
+resolve_public_name ""
+# Re-apply current API access rules so trusted IPs and HTTPS survive rollback
+# unless --restore-config restored an earlier configuration.
+apply_api_access_rules
+log "Rollback complete"
 echo "Restored from ${BACKUP}"

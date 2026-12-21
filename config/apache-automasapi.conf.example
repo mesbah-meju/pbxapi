@@ -1,13 +1,28 @@
-# Automas API — deploy as /etc/httpd/conf.d/automasapi.conf
-# (or the equivalent sites-available path). Adjust if DocumentRoot differs.
+# Automas API Apache template. install.sh writes the live file for the selected public path.
+# Default public directory: /var/www/html/pbxapi
+# Request limits and access controls apply only to the API directory.
 
-<Directory "/var/www/html/automasapi">
+<Directory "/var/www/html/pbxapi">
     Options -Indexes +FollowSymLinks
     AllowOverride All
-    Require all granted
+    Require all denied
+    LimitRequestBody 10485760
+    LimitRequestFields 100
+    LimitRequestFieldSize 8190
+    LimitRequestLine 8190
+
+    <IfModule mod_headers.c>
+        Header always set X-Content-Type-Options "nosniff"
+        Header always set X-Frame-Options "DENY"
+        Header always set Referrer-Policy "no-referrer"
+        Header always set Cache-Control "no-store"
+    </IfModule>
+
+    <FilesMatch "(?i)\.(md|sql|bak|old|orig|save|swp|dist|example|inc|ini|conf|log|yml|yaml|json|lock|sh|env)$">
+        Require all denied
+    </FilesMatch>
 </Directory>
 
-# Private application source must never be published by Apache.
 <Directory "/opt/automasapi">
     Require all denied
 </Directory>
@@ -23,6 +38,3 @@
 <Directory "/var/log/automasapi">
     Require all denied
 </Directory>
-
-# Request body ceiling (bytes). Tune to match automasapi_max_body_size.
-LimitRequestBody 10485760

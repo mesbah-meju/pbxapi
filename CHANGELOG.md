@@ -1,5 +1,19 @@
 # Automas API changelog
 
+## Unreleased
+
+- Installer now defaults the public URL to `/pbxapi`, with an optional fresh-install name.
+- Updates preserve the existing public URL, credentials and configuration.
+- Package integrity is verified before server files are modified.
+- Database, JWT and maintenance secrets are generated when placeholders remain.
+- Request-time schema changes moved to installer-managed migrations.
+- Fresh install and update activate the public API automatically.
+- Refresh tokens are rejected as API access credentials.
+- Apache, Fail2ban, log rotation, runtime permissions, and additive firewall allows are installer-managed.
+- `automasapi-ctl` can manage trusted IPs, HTTPS, security status, and firewall status after installation.
+- API IP restrictions stay separate from SIP, RTP, AMI, WebRTC, and SSH firewall rules.
+- The public API is activated only after deployment and health checks succeed.
+
 ## 1.0.0-rc.2 — 2026-12-21
 
 Staging release for Issabel 5. Fresh install, update, and rollback paths are unchanged.

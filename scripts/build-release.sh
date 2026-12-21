@@ -87,6 +87,7 @@ PRODUCTION_ROOT_FILES=(
   manifest.json
   README.md
   install.sh
+  install-lib.sh
   update.sh
   upgrade.sh
   uninstall.sh
@@ -109,6 +110,7 @@ PRODUCTION_DIRS=(
   config
   bin
   docs
+  migrations
 )
 
 PRODUCTION_DOC_ALLOW=(
@@ -252,15 +254,13 @@ Automas API ${VERSION} — installation
 
 4) Fresh install:
      sudo bash install.sh
-     # edit /etc/automasapi/automasapi.conf
-     # sudo touch /var/lib/automasapi/install-state/activation.approved
-     # sudo bash install.sh --activate
 
 5) Update an existing installation (preserves config / AMI / DB / IP allowlist):
      sudo bash update.sh
 
 Management:
      sudo automasapi-ctl version|status|health|update|rollback
+     sudo automasapi-ctl trusted-ip|https|security|firewall
 
 Docs: docs/INSTALL.md, docs/DISTRIBUTION.md, docs/RELEASE.md
 EOF

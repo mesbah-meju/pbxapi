@@ -2,7 +2,7 @@
 
 /**
  * Automas API application bootstrap (private tree: /opt/automasapi).
- * Invoked by the public front controller under /var/www/html/automasapi.
+ * Invoked by the public front controller under the configured public directory.
  */
 
 if (!defined('AUTOMASAPI_BOOTSTRAPPED')) {
@@ -132,7 +132,17 @@ if ($f3->get('ENABLE_HELP')) {
     $f3->route('GET /', function ($f3) {
         // Browsers receive the static landing page; API clients receive JSON.
         $accept = isset($_SERVER['HTTP_ACCEPT']) ? strtolower($_SERVER['HTTP_ACCEPT']) : '';
-        $publicLanding = '/var/www/html/automasapi/index.html';
+        $publicLanding = '';
+        if (!empty($_SERVER['SCRIPT_FILENAME'])) {
+            $publicLanding = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_FILENAME'])), '/') . '/index.html';
+        }
+        if ($publicLanding === '' || !is_file($publicLanding)) {
+            $publicName = 'pbxapi';
+            if ($f3->exists('PUBLIC_NAME') && (string)$f3->get('PUBLIC_NAME') !== '') {
+                $publicName = (string)$f3->get('PUBLIC_NAME');
+            }
+            $publicLanding = '/var/www/html/' . $publicName . '/index.html';
+        }
         if (strpos($accept, 'text/html') !== false
             && strpos($accept, 'application/json') === false
             && is_file($publicLanding)) {

@@ -1,0 +1,11 @@
+/var/log/automasapi/*.log {
+    weekly
+    rotate 8
+    missingok
+    notifempty
+    compress
+    delaycompress
+    copytruncate
+    create 0640 apache apache
+    su apache apache
+}

@@ -2153,7 +2153,8 @@ class extensions extends rest
         $vmfile     = "/etc/asterisk/voicemail.conf";
 
         if (is_file($vmfile) && is_file($vmtemplate)) {
-            exec("grep vm_email $vmfile", $output, $return);
+            $vmContents = @file_get_contents($vmfile);
+            $return = (is_string($vmContents) && strpos($vmContents, 'vm_email') !== false) ? 0 : 1;
             if ($return == 1) {
                 unlink($vmfile);
                 copy($vmtemplate, $vmfile);

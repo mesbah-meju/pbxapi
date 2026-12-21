@@ -43,9 +43,9 @@ Previous staging release: **1.0.0-rc.1**
 ## Customer entry points (inside the package)
 
 ```bash
-sudo bash install.sh     # fresh
+sudo bash install.sh     # fresh; enables the public API automatically
 sudo bash update.sh      # existing
-sudo automasapi-ctl …    # version|status|health|update|rollback
+sudo automasapi-ctl …    # version|status|health|update|rollback|trusted-ip|https|security|firewall
 bash verify-release.sh   # integrity
 ```
 

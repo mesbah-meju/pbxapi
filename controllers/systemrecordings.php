@@ -50,8 +50,12 @@ class systemrecordings extends rest {
         $db = $f3->get('DB');
 
         $sounddir = '/var/lib/asterisk/sounds';
-        
-        $rows  = array_values($this->getDirContents($sounddir,strlen($sounddir)+1));
+        $soundReal = realpath($sounddir);
+        if ($soundReal === false) {
+            $rows = array();
+        } else {
+            $rows  = array_values($this->getDirContents($soundReal, strlen($soundReal)+1, $soundReal));
+        }
 
         if(is_array($from_child)) {
             $this->outputSuccess($rows);
@@ -60,19 +64,31 @@ class systemrecordings extends rest {
         }
     }
 
-    private function getDirContents($dir, $strip, &$results = array()){
-        $files = scandir($dir);
+    private function getDirContents($dir, $strip, $baseReal, &$results = array()){
+        $files = @scandir($dir);
+        if ($files === false) {
+            return $results;
+        }
 
         foreach($files as $key => $value){
+            if ($value === '.' || $value === '..') {
+                continue;
+            }
             $path = realpath($dir.DIRECTORY_SEPARATOR.$value);
+            if ($path === false) {
+                continue;
+            }
+            if ($path !== $baseReal && strpos($path, $baseReal . DIRECTORY_SEPARATOR) !== 0 && strpos($path, $baseReal . '/') !== 0) {
+                continue;
+            }
             if(!is_dir($path)) {
                 $path = substr($path,$strip);
                 if(substr($path,0,1)=='.') { continue; }
                 if(!preg_match("/\.(au|g723|g723sf|g726-\d\d|g729|gsm|h263|ilbc|mp3|ogg|pcm|[au]law|[au]l|mu|sln|raw|vox|WAV|wav|wav49)/",$path)) { continue; }
                 $path = preg_replace("/\.(au|g723|g723sf|g726-\d\d|g729|gsm|h263|ilbc|mp3|ogg|pcm|[au]law|[au]l|mu|sln|raw|vox|WAV|wav|wav49)$/", "", $path);
                 $results[] = $path;
-            } else if($value != "." && $value != "..") {
-                $this->getDirContents($path, $strip, $results);
+            } else {
+                $this->getDirContents($path, $strip, $baseReal, $results);
             }
         }
         return $results;

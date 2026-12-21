@@ -10,8 +10,12 @@
 automasapi_root=/opt/automasapi
 automasapi_runtime_dir=/var/lib/automasapi
 automasapi_log_dir=/var/log/automasapi
+# Public URL path. Fresh installs default to pbxapi for ERP/CRM compatibility.
+automasapi_public_name=pbxapi
+automasapi_public_root=/var/www/html/pbxapi
 
 # Dedicated MariaDB user (REQUIRED — do not use root)
+# The installer generates secrets when these values are placeholders.
 automasapi_db_user=automasapi
 automasapi_db_pass=CHANGE_ME_DB_PASSWORD
 automasapi_db_host=localhost
@@ -46,9 +50,15 @@ automasapi_jwt_refresh_mult=24
 # Permissions granted on successful login
 automasapi_permissions=read,write,secrets,ami,dialplan,admin,reload
 
-# Trusted ERP / e-commerce backend addresses (comma-separated IPs or CIDRs)
-# Empty = no IP filter (not recommended for internet-facing hosts)
+# Trusted ERP / e-commerce backend addresses (comma-separated IPv4/IPv6 or CIDR)
+# Manage with: automasapi-ctl trusted-ip list|add|remove|status|enable|disable
 automasapi_allowed_ips=
+# disabled keeps stored addresses without enforcing them. enabled restricts API access.
+automasapi_ip_filter=disabled
+
+# Set to 1 only after HTTPS is confirmed on this PBX. Default keeps HTTP and HTTPS.
+# Manage with: automasapi-ctl https enable|disable|status
+automasapi_require_https=0
 
 # CORS origins (empty recommended for server-to-server integrations)
 automasapi_cors_origins=

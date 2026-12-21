@@ -6,10 +6,12 @@ Ordinary `/cdr/records`, `/cdr/latest`, `/cdr/bounds`, and `/cdr/schema` never a
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| `GET` | `/automasapi/cdr/records` | Keyset page (`after_id`, `limit`, optional `until_id`, `fields`, `collapse`, `aggregate`) |
-| `GET` | `/automasapi/cdr/latest` | Newest primary-key cursor |
-| `GET` | `/automasapi/cdr/bounds` | Retention-window start cursor for `from_date` |
-| `GET` | `/automasapi/cdr/schema` | Contract version, capabilities, projections |
+| `GET` | `/pbxapi/cdr/records` | Keyset page (`after_id`, `limit`, optional `until_id`, `fields`, `collapse`, `aggregate`) |
+| `GET` | `/pbxapi/cdr/latest` | Newest primary-key cursor |
+| `GET` | `/pbxapi/cdr/bounds` | Retention-window start cursor for `from_date` |
+| `GET` | `/pbxapi/cdr/schema` | Contract version, capabilities, projections |
+
+Existing `/automasapi` installs keep that public path on update.
 
 `GET /cdr/schema` advertises contract version 4 and, when the table supports them:
 

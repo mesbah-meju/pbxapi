@@ -1,0 +1,1420 @@
+# Shared Automas API installer helpers. Sourced by install/update/rollback/uninstall.
+# shellcheck shell=bash
+
+APP_ROOT="${APP_ROOT:-/opt/automasapi}"
+CONFIG_ROOT="${CONFIG_ROOT:-/etc/automasapi}"
+RUNTIME_ROOT="${RUNTIME_ROOT:-/var/lib/automasapi}"
+LOG_ROOT="${LOG_ROOT:-/var/log/automasapi}"
+BACKUP_ROOT="${BACKUP_ROOT:-/var/lib/automasapi/backups}"
+STATE_DIR="${STATE_DIR:-/var/lib/automasapi/install-state}"
+SHARE_ROOT="${SHARE_ROOT:-/usr/local/share/automasapi}"
+CTL_PATH="${CTL_PATH:-/usr/local/sbin/automasapi-ctl}"
+LEGACY_API="/var/www/html/pbxapi"
+BACKUP_RETAIN="${BACKUP_RETAIN:-5}"
+
+if ! declare -F log >/dev/null 2>&1; then
+  log() { echo "$*"; }
+fi
+if ! declare -F die >/dev/null 2>&1; then
+  die() { echo "ERROR: $*" >&2; exit 1; }
+fi
+
+OS_ID=""
+OS_VERSION_ID=""
+PKG_MGR=""
+APACHE_BIN=""
+APACHE_SERVICE=""
+APACHE_CONF_DIR=""
+APACHE_CONF=""
+WEB_USER=""
+WEB_GROUP=""
+MYSQL_BIN=""
+PHP_BIN=""
+PUBLIC_NAME=""
+PUBLIC_ROOT=""
+PUBLIC_URL_PATH=""
+LEGACY_DENY_CONF=""
+
+detect_os() {
+  OS_ID="unknown"
+  OS_VERSION_ID=""
+  if [[ -f /etc/os-release ]]; then
+    # shellcheck disable=SC1091
+    . /etc/os-release
+    OS_ID="${ID:-unknown}"
+    OS_VERSION_ID="${VERSION_ID:-}"
+  fi
+  if command -v dnf >/dev/null 2>&1; then
+    PKG_MGR="dnf"
+  elif command -v yum >/dev/null 2>&1; then
+    PKG_MGR="yum"
+  elif command -v apt-get >/dev/null 2>&1; then
+    PKG_MGR="apt-get"
+  else
+    PKG_MGR=""
+  fi
+}
+
+detect_web_user() {
+  if id apache >/dev/null 2>&1; then echo apache; return; fi
+  if id www-data >/dev/null 2>&1; then echo www-data; return; fi
+  if id nginx >/dev/null 2>&1; then echo nginx; return; fi
+  echo apache
+}
+
+detect_web_group() {
+  local u="$1"
+  id -gn "$u" 2>/dev/null || echo "$u"
+}
+
+detect_apache() {
+  if command -v httpd >/dev/null 2>&1; then
+    APACHE_BIN="httpd"
+    APACHE_SERVICE="httpd"
+  elif command -v apache2 >/dev/null 2>&1; then
+    APACHE_BIN="apache2"
+    APACHE_SERVICE="apache2"
+  else
+    APACHE_BIN=""
+    APACHE_SERVICE=""
+  fi
+  if [[ -d /etc/httpd/conf.d ]]; then
+    APACHE_CONF_DIR="/etc/httpd/conf.d"
+  elif [[ -d /etc/apache2/conf-available ]]; then
+    APACHE_CONF_DIR="/etc/apache2/conf-available"
+  else
+    APACHE_CONF_DIR=""
+  fi
+}
+
+detect_runtime() {
+  WEB_USER="$(detect_web_user)"
+  WEB_GROUP="$(detect_web_group "$WEB_USER")"
+  PHP_BIN="$(command -v php || true)"
+  if command -v mysql >/dev/null 2>&1; then
+    MYSQL_BIN="mysql"
+  elif command -v mariadb >/dev/null 2>&1; then
+    MYSQL_BIN="mariadb"
+  else
+    MYSQL_BIN=""
+  fi
+  detect_apache
+}
+
+php_has_module() {
+  local mod="$1"
+  [[ -n "$PHP_BIN" ]] || return 1
+  "$PHP_BIN" -m 2>/dev/null | grep -qi "^${mod}$"
+}
+
+missing_php_modules() {
+  local missing=()
+  local mod
+  for mod in pdo_mysql json mbstring; do
+    php_has_module "$mod" || missing+=("$mod")
+  done
+  printf '%s\n' "${missing[@]:-}"
+}
+
+install_packages() {
+  detect_os
+  detect_runtime
+  local pkgs=()
+  local need_install=0
+
+  if [[ -z "$APACHE_BIN" ]]; then
+    need_install=1
+    if [[ "$PKG_MGR" == "apt-get" ]]; then pkgs+=(apache2); else pkgs+=(httpd); fi
+  fi
+  if [[ -z "$PHP_BIN" ]]; then
+    need_install=1
+    pkgs+=(php)
+  fi
+  if [[ -z "$MYSQL_BIN" ]]; then
+    need_install=1
+    if [[ "$PKG_MGR" == "apt-get" ]]; then pkgs+=(mariadb-client); else pkgs+=(mariadb); fi
+  fi
+  if ! command -v sox >/dev/null 2>&1; then
+    need_install=1
+    pkgs+=(sox)
+  fi
+  if ! command -v tar >/dev/null 2>&1; then
+    need_install=1
+    pkgs+=(tar)
+  fi
+  if ! command -v sha256sum >/dev/null 2>&1 && ! command -v shasum >/dev/null 2>&1; then
+    need_install=1
+    pkgs+=(coreutils)
+  fi
+
+  if [[ -n "$PHP_BIN" ]]; then
+    php_has_module pdo_mysql || { need_install=1; [[ "$PKG_MGR" == "apt-get" ]] && pkgs+=(php-mysql) || pkgs+=(php-mysqlnd); }
+    php_has_module json || { need_install=1; [[ "$PKG_MGR" == "apt-get" ]] && pkgs+=(php-json) || pkgs+=(php-json); }
+    php_has_module mbstring || { need_install=1; pkgs+=(php-mbstring); }
+  else
+    need_install=1
+    if [[ "$PKG_MGR" == "apt-get" ]]; then
+      pkgs+=(php-mysql php-json php-mbstring)
+    else
+      pkgs+=(php-mysqlnd php-json php-mbstring)
+    fi
+  fi
+
+  if [[ "$need_install" -eq 0 ]]; then
+    return 0
+  fi
+  [[ -n "$PKG_MGR" ]] || die "Required packages are missing and no supported package manager was found"
+  log "Installing required packages: ${pkgs[*]}"
+  if [[ "$PKG_MGR" == "apt-get" ]]; then
+    apt-get update -y
+    DEBIAN_FRONTEND=noninteractive apt-get install -y "${pkgs[@]}"
+  else
+    "$PKG_MGR" install -y "${pkgs[@]}"
+  fi
+  detect_runtime
+}
+
+require_stack() {
+  [[ -f /etc/issabel.conf ]] || die "/etc/issabel.conf not found (Issabel required)"
+  [[ -n "$PHP_BIN" ]] || die "php missing"
+  [[ -n "$APACHE_BIN" ]] || die "Apache missing"
+  [[ -n "$MYSQL_BIN" ]] || die "MariaDB/MySQL client missing"
+  "$PHP_BIN" -r 'exit(version_compare(PHP_VERSION, "7.4.0", ">=") ? 0 : 1);' \
+    || die "PHP 7.4+ required"
+  php_has_module pdo_mysql || die "PHP pdo_mysql extension missing"
+  php_has_module json || die "PHP json extension missing"
+  php_has_module mbstring || die "PHP mbstring extension missing"
+  command -v asterisk >/dev/null 2>&1 || log "WARNING: asterisk binary not found in PATH"
+  grep -Eq '^amiadminpwd=.+' /etc/issabel.conf || die "amiadminpwd missing in /etc/issabel.conf"
+  grep -Eq '^mysqlrootpwd=.+' /etc/issabel.conf || die "mysqlrootpwd missing in /etc/issabel.conf"
+}
+
+issabel_value() {
+  local key="$1"
+  awk -F= -v k="$key" '$1==k {sub(/^[^=]*=/, "", $0); gsub(/\r$/, "", $0); print $0}' /etc/issabel.conf | tail -n1
+}
+
+read_config_value() {
+  local key="$1"
+  local conf="${CONFIG_ROOT}/automasapi.conf"
+  [[ -f "$conf" ]] || return 0
+  awk -F= -v k="$key" '
+    $0 ~ "^[[:space:]]*" k "=" {
+      sub(/^[^=]*=/, "", $0)
+      gsub(/\r$/, "", $0)
+      print $0
+    }
+  ' "$conf" | tail -n1 | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'
+}
+
+is_placeholder_value() {
+  local value="${1:-}"
+  value="$(printf '%s' "$value" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+  [[ -z "$value" || "$value" == CHANGE_ME* ]]
+}
+
+append_config_key_if_missing() {
+  local key="$1"
+  local line="$2"
+  local conf="${CONFIG_ROOT}/automasapi.conf"
+  if ! grep -Eq "^[[:space:]]*${key}=" "$conf"; then
+    printf '%s\n' "$line" >>"$conf"
+  fi
+}
+
+set_config_key() {
+  local key="$1"
+  local value="$2"
+  local conf="${CONFIG_ROOT}/automasapi.conf"
+  local tmp mode
+  [[ -f "$conf" ]] || die "Missing ${conf}"
+  tmp="$(mktemp "${conf}.XXXXXX")"
+  if grep -Eq "^[[:space:]]*${key}=" "$conf"; then
+    awk -v k="$key" -v v="$value" '
+      BEGIN { done=0 }
+      $0 ~ "^[[:space:]]*" k "=" {
+        if (!done) { print k "=" v; done=1; next }
+      }
+      { print }
+      END { if (!done) print k "=" v }
+    ' "$conf" >"$tmp"
+  else
+    cat "$conf" >"$tmp"
+    printf '%s\n' "${key}=${value}" >>"$tmp"
+  fi
+  mode="$(stat -c '%a' "$conf" 2>/dev/null || echo 640)"
+  chmod "$mode" "$tmp"
+  mv -f "$tmp" "$conf"
+}
+
+set_config_key_if_placeholder() {
+  local key="$1"
+  local value="$2"
+  local current
+  current="$(read_config_value "$key")"
+  if is_placeholder_value "$current"; then
+    set_config_key "$key" "$value"
+  fi
+}
+
+valid_public_name() {
+  [[ "$1" =~ ^[A-Za-z][A-Za-z0-9_-]{0,31}$ ]]
+}
+
+resolve_public_name() {
+  local requested="${1:-}"
+  local existing=""
+  if [[ -f "${CONFIG_ROOT}/automasapi.conf" ]]; then
+    existing="$(read_config_value automasapi_public_name)"
+  fi
+  if [[ -z "$existing" && -f "${STATE_DIR}/public_name" ]]; then
+    existing="$(tr -d '[:space:]' <"${STATE_DIR}/public_name")"
+  fi
+  if [[ -z "$existing" && -d "$APP_ROOT" && -d /var/www/html/automasapi ]]; then
+    existing="automasapi"
+  fi
+  if [[ -n "$requested" ]]; then
+    valid_public_name "$requested" || die "Invalid public API name: ${requested}"
+    if [[ -n "$existing" && "$existing" != "$requested" && -d "$APP_ROOT" ]]; then
+      die "Existing installation uses /${existing}; updates cannot change the public API URL"
+    fi
+    PUBLIC_NAME="$requested"
+  elif [[ -n "$existing" ]]; then
+    PUBLIC_NAME="$existing"
+  else
+    PUBLIC_NAME="pbxapi"
+  fi
+  PUBLIC_ROOT="/var/www/html/${PUBLIC_NAME}"
+  PUBLIC_URL_PATH="/${PUBLIC_NAME}"
+  if [[ -n "$APACHE_CONF_DIR" ]]; then
+    APACHE_CONF="${APACHE_CONF_DIR}/automasapi.conf"
+    LEGACY_DENY_CONF="${APACHE_CONF_DIR}/automasapi-legacy-pbxapi-deny.conf"
+  fi
+}
+
+generate_secret() {
+  php -r 'echo bin2hex(random_bytes(32));'
+}
+
+generate_jwt_secret() {
+  php -r 'echo base64_encode(random_bytes(32));'
+}
+
+sql_escape() {
+  printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e "s/'/''/g"
+}
+
+quote_mysql_cnf() {
+  local value="$1"
+  value="${value//\\/\\\\}"
+  value="${value//\"/\\\"}"
+  printf '"%s"' "$value"
+}
+
+mysql_with_defaults() {
+  local user="$1" pass="$2"
+  shift 2
+  local cnf rc=0
+  cnf="$(mktemp)"
+  chmod 0600 "$cnf"
+  {
+    printf '%s\n' '[client]'
+    printf 'user=%s\n' "$(quote_mysql_cnf "$user")"
+    printf 'password=%s\n' "$(quote_mysql_cnf "$pass")"
+    printf '%s\n' 'host=localhost'
+  } >"$cnf"
+  "$MYSQL_BIN" --defaults-extra-file="$cnf" "$@" || rc=$?
+  rm -f "$cnf"
+  return "$rc"
+}
+
+mysql_root_sql() {
+  printf '%s\n' "$2" | mysql_with_defaults root "$1"
+}
+
+mysql_root_query() {
+  printf '%s\n' "$2" | mysql_with_defaults root "$1" --batch --skip-column-names
+}
+
+mysql_user_exists() {
+  local rootpw="$1" user="$2"
+  local count
+  count="$(mysql_root_query "$rootpw" "SELECT COUNT(*) FROM mysql.user WHERE User='$(sql_escape "$user")' AND Host='localhost'")" || return 2
+  count="$(printf '%s' "$count" | tr -d '[:space:]')"
+  [[ "$count" == "1" ]]
+}
+
+set_mysql_password() {
+  local rootpw="$1" user="$2" pass="$3"
+  local esc_user esc_pass
+  esc_user="$(sql_escape "$user")"
+  esc_pass="$(sql_escape "$pass")"
+  if mysql_root_sql "$rootpw" "ALTER USER '${esc_user}'@'localhost' IDENTIFIED BY '${esc_pass}'"; then
+    return 0
+  fi
+  if mysql_root_sql "$rootpw" "SET PASSWORD FOR '${esc_user}'@'localhost' = PASSWORD('${esc_pass}')"; then
+    return 0
+  fi
+  mysql_root_sql "$rootpw" "SET PASSWORD FOR '${esc_user}'@'localhost' = '${esc_pass}'"
+}
+
+ensure_missing_config_keys() {
+  local conf="${CONFIG_ROOT}/automasapi.conf"
+  [[ -f "$conf" ]] || return 0
+  append_config_key_if_missing "automasapi_public_name" "automasapi_public_name=${PUBLIC_NAME}"
+  append_config_key_if_missing "automasapi_public_root" "automasapi_public_root=${PUBLIC_ROOT}"
+  append_config_key_if_missing "automasapi_cdr_db_name" "automasapi_cdr_db_name=asteriskcdrdb"
+  append_config_key_if_missing "automasapi_cdr_db_timeout" "automasapi_cdr_db_timeout=60"
+  append_config_key_if_missing "automasapi_cdr_repair" "automasapi_cdr_repair=disabled"
+  append_config_key_if_missing "automasapi_cdr_maint_db_user" "automasapi_cdr_maint_db_user=automasapi_maint"
+  append_config_key_if_missing "automasapi_cdr_maint_db_pass" "automasapi_cdr_maint_db_pass="
+  append_config_key_if_missing "automasapi_cdr_repair_approval_token" "automasapi_cdr_repair_approval_token="
+  append_config_key_if_missing "automasapi_require_https" "automasapi_require_https=0"
+  append_config_key_if_missing "automasapi_allowed_ips" "automasapi_allowed_ips="
+  if ! grep -Eq '^[[:space:]]*automasapi_ip_filter=' "$conf"; then
+    if [[ -n "$(read_config_value automasapi_allowed_ips)" ]]; then
+      append_config_key_if_missing "automasapi_ip_filter" "automasapi_ip_filter=enabled"
+    else
+      append_config_key_if_missing "automasapi_ip_filter" "automasapi_ip_filter=disabled"
+    fi
+  fi
+}
+
+provision_runtime_secrets() {
+  local db_user db_pass jwt
+  db_user="$(read_config_value automasapi_db_user)"
+  db_pass="$(read_config_value automasapi_db_pass)"
+  jwt="$(read_config_value automasapi_jwt_secret)"
+  if is_placeholder_value "$db_user"; then
+    set_config_key "automasapi_db_user" "automasapi"
+  fi
+  if is_placeholder_value "$db_pass"; then
+    set_config_key "automasapi_db_pass" "$(generate_secret)"
+    log "Generated database password"
+  fi
+  if is_placeholder_value "$jwt"; then
+    set_config_key "automasapi_jwt_secret" "$(generate_jwt_secret)"
+    log "Generated JWT secret"
+  fi
+}
+
+provision_api_database() {
+  local rootpw db_user db_pass db_name cdr_db
+  local generated=0 user_exists=0 exists_rc=0
+  rootpw="$(issabel_value mysqlrootpwd)"
+  db_user="$(read_config_value automasapi_db_user)"
+  db_pass="$(read_config_value automasapi_db_pass)"
+  db_name="$(read_config_value automasapi_db_name)"
+  cdr_db="$(read_config_value automasapi_cdr_db_name)"
+  [[ -n "$db_name" ]] || db_name="asterisk"
+  [[ -n "$cdr_db" ]] || cdr_db="asteriskcdrdb"
+  [[ "$db_user" =~ ^[A-Za-z0-9_]+$ ]] || die "Invalid automasapi_db_user"
+  [[ "$db_name" =~ ^[A-Za-z0-9_]+$ ]] || die "Invalid automasapi_db_name"
+  [[ "$cdr_db" =~ ^[A-Za-z0-9_]+$ ]] || die "Invalid automasapi_cdr_db_name"
+  is_placeholder_value "$db_pass" && die "Database password was not generated"
+  [[ "$db_user" != "root" ]] || die "Refusing to use MySQL root as the API database user"
+
+  mysql_root_query "$rootpw" "SELECT 1" >/dev/null || die "Unable to authenticate to MariaDB as root"
+
+  if mysql_user_exists "$rootpw" "$db_user"; then
+    user_exists=1
+  else
+    exists_rc=$?
+    [[ "$exists_rc" -ne 2 ]] || die "Unable to inspect API database user"
+  fi
+
+  if [[ "$user_exists" -eq 0 ]]; then
+    mysql_root_sql "$rootpw" "CREATE USER '$(sql_escape "$db_user")'@'localhost' IDENTIFIED BY '$(sql_escape "$db_pass")'" \
+      || die "Unable to create API database user"
+  elif ! mysql_with_defaults "$db_user" "$db_pass" --batch --skip-column-names -e "SELECT 1" >/dev/null; then
+    die "Existing API database credentials do not match the configured password; refusing to rotate"
+  fi
+
+  mysql_root_sql "$rootpw" "GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, INDEX ON \`${db_name}\`.* TO '$(sql_escape "$db_user")'@'localhost'"
+  mysql_root_sql "$rootpw" "GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, INDEX ON \`${cdr_db}\`.* TO '$(sql_escape "$db_user")'@'localhost'"
+  mysql_root_sql "$rootpw" "FLUSH PRIVILEGES" >/dev/null || true
+  mysql_with_defaults "$db_user" "$db_pass" --batch --skip-column-names -e "SELECT 1" "$db_name" >/dev/null \
+    || die "API database login failed"
+  log "API database user and least-privilege grants are in place"
+}
+
+provision_cdr_maintenance() {
+  local conf="${CONFIG_ROOT}/automasapi.conf"
+  [[ -f "$conf" ]] || die "Missing ${conf}"
+  if [[ "${AUTOMASAPI_SKIP_CDR_MAINT:-0}" == "1" ]]; then
+    log "Skipping CDR maintenance provisioning (AUTOMASAPI_SKIP_CDR_MAINT=1)"
+    return 0
+  fi
+
+  ensure_missing_config_keys
+
+  local maint_user maint_pass approval_token repair_flag cdr_db rootpw
+  local generated_pass=0 generated_token=0 first_provision=0 user_exists=0 exists_rc=0
+  maint_user="$(read_config_value automasapi_cdr_maint_db_user)"
+  maint_pass="$(read_config_value automasapi_cdr_maint_db_pass)"
+  approval_token="$(read_config_value automasapi_cdr_repair_approval_token)"
+  repair_flag="$(read_config_value automasapi_cdr_repair)"
+  cdr_db="$(read_config_value automasapi_cdr_db_name)"
+  [[ -n "$cdr_db" ]] || cdr_db="asteriskcdrdb"
+
+  if is_placeholder_value "$maint_user"; then
+    maint_user="automasapi_maint"
+    set_config_key_if_placeholder "automasapi_cdr_maint_db_user" "$maint_user"
+  fi
+  [[ "$maint_user" =~ ^[A-Za-z0-9_]+$ ]] || die "Invalid automasapi_cdr_maint_db_user"
+  [[ "$cdr_db" =~ ^[A-Za-z0-9_]+$ ]] || die "Invalid automasapi_cdr_db_name"
+
+  if is_placeholder_value "$maint_pass"; then
+    maint_pass="$(generate_secret)"
+    generated_pass=1
+    first_provision=1
+  fi
+  if is_placeholder_value "$approval_token"; then
+    approval_token="$(generate_secret)"
+    generated_token=1
+    first_provision=1
+  fi
+
+  rootpw="$(issabel_value mysqlrootpwd)"
+  [[ -n "$rootpw" ]] || die "mysqlrootpwd missing"
+
+  local esc_user esc_pass esc_db
+  esc_user="$(sql_escape "$maint_user")"
+  esc_pass="$(sql_escape "$maint_pass")"
+  esc_db="$(sql_escape "$cdr_db")"
+
+  mysql_root_query "$rootpw" "SELECT 1" >/dev/null || die "Unable to authenticate to MariaDB as root"
+
+  if mysql_user_exists "$rootpw" "$maint_user"; then
+    user_exists=1
+  else
+    exists_rc=$?
+    [[ "$exists_rc" -ne 2 ]] || die "Unable to inspect the CDR maintenance account"
+  fi
+
+  if [[ "$user_exists" -eq 0 ]]; then
+    mysql_root_sql "$rootpw" "CREATE USER '${esc_user}'@'localhost' IDENTIFIED BY '${esc_pass}'" \
+      || die "Unable to create the CDR maintenance account"
+  elif [[ "$generated_pass" -eq 1 ]]; then
+    set_mysql_password "$rootpw" "$maint_user" "$maint_pass" \
+      || die "Unable to set the CDR maintenance account password"
+  fi
+
+  mysql_root_sql "$rootpw" "GRANT SELECT, ALTER ON \`${esc_db}\`.cdr TO '${esc_user}'@'localhost'" \
+    || die "Unable to grant table-level CDR maintenance permissions"
+  mysql_root_sql "$rootpw" "GRANT SELECT ON information_schema.* TO '${esc_user}'@'localhost'" || true
+  mysql_root_sql "$rootpw" "FLUSH PRIVILEGES" >/dev/null || true
+
+  mysql_with_defaults "$maint_user" "$maint_pass" --batch --skip-column-names -e "SELECT 1" "$cdr_db" >/dev/null \
+    || die "CDR maintenance account login failed; existing password was preserved"
+
+  if [[ "$generated_pass" -eq 1 ]]; then
+    set_config_key_if_placeholder "automasapi_cdr_maint_db_pass" "$maint_pass"
+  fi
+  if [[ "$generated_token" -eq 1 ]]; then
+    set_config_key_if_placeholder "automasapi_cdr_repair_approval_token" "$approval_token"
+  fi
+
+  if [[ "$first_provision" -eq 1 ]]; then
+    if [[ -z "$repair_flag" || "$repair_flag" == "disabled" ]]; then
+      set_config_key "automasapi_cdr_repair" "enabled"
+    fi
+  fi
+  log "CDR maintenance account and grants are in place"
+}
+
+verify_package_integrity() {
+  local pkg="$1"
+  local digest_file
+  [[ -f "${pkg}/checksums.sha256" ]] || die "checksums.sha256 missing — refuse to modify server files"
+  digest_file="$(mktemp)"
+  grep -E '^[0-9a-fA-F]{64}[[:space:]]' "${pkg}/checksums.sha256" >"$digest_file" || true
+  if [[ ! -s "$digest_file" ]]; then
+    rm -f "$digest_file"
+    die "checksums.sha256 has no digest lines — refuse to modify server files"
+  fi
+  log "Verifying package checksums before modifying server files"
+  if command -v sha256sum >/dev/null 2>&1; then
+    (cd "$pkg" && sha256sum -c "$digest_file" >/dev/null) || { rm -f "$digest_file"; die "Package checksum verification failed"; }
+  else
+    (cd "$pkg" && shasum -a 256 -c "$digest_file" >/dev/null) || { rm -f "$digest_file"; die "Package checksum verification failed"; }
+  fi
+  rm -f "$digest_file"
+
+  if [[ -f "${pkg}/checksums.sha256.asc" ]]; then
+    command -v gpg >/dev/null 2>&1 || die "Package checksum signature present but gpg is missing"
+    gpg --verify "${pkg}/checksums.sha256.asc" "${pkg}/checksums.sha256" >/dev/null 2>&1 \
+      || die "Package checksum signature verification failed"
+  fi
+}
+
+backup_path_if_present() {
+  local dest="$1" abs="$2" name="$3"
+  if [[ -e "$abs" ]]; then
+    tar -C / -czf "${dest}/${name}" "${abs#/}"
+  fi
+}
+
+write_backup() {
+  local dest="$1"
+  mkdir -p "$dest"
+  backup_path_if_present "$dest" "$APP_ROOT" "opt-automasapi.tgz"
+  backup_path_if_present "$dest" "$PUBLIC_ROOT" "html-public.tgz"
+  backup_path_if_present "$dest" "$CONFIG_ROOT" "etc-automasapi.tgz"
+  backup_path_if_present "$dest" "$LEGACY_API" "pbxapi.tgz"
+  backup_path_if_present "$dest" "$APACHE_CONF" "apache-automasapi.conf.tgz"
+  backup_path_if_present "$dest" "/etc/fail2ban/jail.d/automasapi.local" "fail2ban-jail.tgz"
+  backup_path_if_present "$dest" "/etc/logrotate.d/automasapi" "logrotate.tgz"
+  if [[ -d /var/www/html/automasapi && "$PUBLIC_ROOT" != "/var/www/html/automasapi" ]]; then
+    backup_path_if_present "$dest" "/var/www/html/automasapi" "html-automasapi.tgz"
+  fi
+  cat >"${dest}/backup.meta" <<EOF
+APP_ROOT=${APP_ROOT}
+PUBLIC_ROOT=${PUBLIC_ROOT}
+PUBLIC_NAME=${PUBLIC_NAME}
+CONFIG_ROOT=${CONFIG_ROOT}
+EOF
+  chmod -R go-rwx "$dest"
+}
+
+prune_backups() {
+  local keep="${BACKUP_RETAIN}"
+  [[ -d "$BACKUP_ROOT" ]] || return 0
+  local dirs
+  mapfile -t dirs < <(find "$BACKUP_ROOT" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %p\n' 2>/dev/null | sort -nr | awk '{print $2}')
+  local i=0
+  local d
+  for d in "${dirs[@]:-}"; do
+    i=$((i + 1))
+    if [[ "$i" -gt "$keep" ]]; then
+      rm -rf "$d"
+    fi
+  done
+}
+
+apply_selinux() {
+  command -v getenforce >/dev/null 2>&1 || return 0
+  local state
+  state="$(getenforce 2>/dev/null || true)"
+  [[ "$state" == "Enforcing" || "$state" == "Permissive" ]] || return 0
+  if command -v restorecon >/dev/null 2>&1; then
+    restorecon -RF "$PUBLIC_ROOT" "$APP_ROOT" "$CONFIG_ROOT" "$RUNTIME_ROOT" "$LOG_ROOT" >/dev/null 2>&1 || true
+  fi
+  if command -v semanage >/dev/null 2>&1; then
+    semanage fcontext -a -t httpd_sys_content_t "${PUBLIC_ROOT}(/.*)?" >/dev/null 2>&1 \
+      || semanage fcontext -m -t httpd_sys_content_t "${PUBLIC_ROOT}(/.*)?" >/dev/null 2>&1 || true
+    restorecon -RF "$PUBLIC_ROOT" >/dev/null 2>&1 || true
+  fi
+}
+
+apache_access_directives() {
+  local gated="$1"
+  local ips
+  if [[ "$gated" == "1" ]]; then
+    printf '%s\n' "    Require all denied"
+    return 0
+  fi
+  ips="$(read_config_value automasapi_allowed_ips)"
+  if ip_filter_enabled && [[ -n "$ips" ]]; then
+    printf '%s\n' "    <RequireAny>"
+    printf '%s\n' "        Require local"
+    local IFS=','
+    local entry
+    for entry in $ips; do
+      entry="$(printf '%s' "$entry" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+      [[ -n "$entry" ]] || continue
+      printf '        Require ip %s\n' "$entry"
+    done
+    printf '%s\n' "    </RequireAny>"
+  else
+    printf '%s\n' "    Require all granted"
+  fi
+}
+
+https_available() {
+  if [[ -f /etc/httpd/conf.d/ssl.conf ]] || [[ -d /etc/apache2/mods-enabled && -e /etc/apache2/mods-enabled/ssl.load ]]; then
+    return 0
+  fi
+  if [[ -n "$APACHE_BIN" ]] && "$APACHE_BIN" -M 2>/dev/null | grep -qi 'ssl_module'; then
+    return 0
+  fi
+  return 1
+}
+
+write_apache_conf() {
+  local gated="$1"
+  local access max_upload require_https
+  access="$(apache_access_directives "$gated")"
+  max_upload="$(read_config_value automasapi_max_upload_size)"
+  [[ "$max_upload" =~ ^[0-9]+$ ]] || max_upload=10485760
+  require_https="$(read_config_value automasapi_require_https)"
+  mkdir -p "$APACHE_CONF_DIR"
+  {
+    echo "# Automas API — managed by install.sh"
+    echo "# Scoped to the API public directory and private runtime paths."
+    echo "<Directory \"${PUBLIC_ROOT}\">"
+    echo "    Options -Indexes +FollowSymLinks"
+    echo "    AllowOverride All"
+    printf '%s\n' "$access"
+    echo "    LimitRequestBody ${max_upload}"
+    echo "    LimitRequestFields 100"
+    echo "    LimitRequestFieldSize 8190"
+    echo "    LimitRequestLine 8190"
+    echo "    <IfModule mod_headers.c>"
+    echo "        Header always set X-Content-Type-Options \"nosniff\""
+    echo "        Header always set X-Frame-Options \"DENY\""
+    echo "        Header always set Referrer-Policy \"no-referrer\""
+    echo "        Header always set Cache-Control \"no-store\""
+    echo "    </IfModule>"
+    echo "    <FilesMatch \"(?i)\\.(md|sql|bak|old|orig|save|swp|dist|example|inc|ini|conf|log|yml|yaml|json|lock|sh|env)$\">"
+    echo "        Require all denied"
+    echo "    </FilesMatch>"
+    echo "</Directory>"
+    echo
+    echo "<Directory \"${APP_ROOT}\">"
+    echo "    Require all denied"
+    echo "</Directory>"
+    echo
+    echo "<Directory \"${CONFIG_ROOT}\">"
+    echo "    Require all denied"
+    echo "</Directory>"
+    echo
+    echo "<Directory \"${RUNTIME_ROOT}\">"
+    echo "    Require all denied"
+    echo "</Directory>"
+    echo
+    echo "<Directory \"${LOG_ROOT}\">"
+    echo "    Require all denied"
+    echo "</Directory>"
+    echo
+    echo "<Directory \"${BACKUP_ROOT}\">"
+    echo "    Require all denied"
+    echo "</Directory>"
+    if [[ "$require_https" == "1" ]] && https_available; then
+      echo
+      echo "<IfModule mod_rewrite.c>"
+      echo "    RewriteEngine On"
+      echo "    RewriteCond %{HTTPS} !=on"
+      echo "    RewriteCond %{REQUEST_URI} ^${PUBLIC_URL_PATH}(/|$)"
+      echo "    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]"
+      echo "</IfModule>"
+    fi
+  } >"$APACHE_CONF"
+  if [[ -d /etc/apache2/conf-available ]] && command -v a2enconf >/dev/null 2>&1; then
+    a2enconf automasapi >/dev/null 2>&1 || true
+  fi
+}
+
+apache_reload() {
+  if command -v apachectl >/dev/null 2>&1; then
+    apachectl configtest >/dev/null || die "Apache configtest failed"
+  elif [[ -n "$APACHE_BIN" ]]; then
+    "$APACHE_BIN" -t >/dev/null || die "Apache configtest failed"
+  fi
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl reload "$APACHE_SERVICE" 2>/dev/null || systemctl reload httpd 2>/dev/null || systemctl reload apache2 2>/dev/null || true
+  fi
+}
+
+is_activated() {
+  [[ -f "${STATE_DIR}/steps/activated" || -f "${STATE_DIR}/activation.approved" ]]
+}
+
+cleanup_installer_artifacts() {
+  local pkg="${1:-}"
+  # Never delete a development repository.
+  if [[ -n "$pkg" && -d "${pkg}/.git" ]]; then
+    return 0
+  fi
+  local marker="${STATE_DIR}/package_source"
+  local recorded=""
+  [[ -f "$marker" ]] && recorded="$(tr -d '[:space:]' <"$marker")"
+
+  cleanup_one() {
+    local path="$1"
+    [[ -n "$path" && -e "$path" ]] || return 0
+    [[ -d "${path}/.git" ]] && return 0
+    case "$path" in
+      /var/lib/automasapi/*|/tmp/automasapi-*|/tmp/automasapi.*|/root/automasapi-release|/root/automasapi-release/*)
+        rm -rf "$path"
+        ;;
+    esac
+  }
+
+  cleanup_one "$recorded"
+  cleanup_one "/tmp/automasapi-stage"
+  if [[ -d /root/automasapi-release ]]; then
+    find /root/automasapi-release -maxdepth 1 \( -name 'automasapi-v*.tar.gz' -o -name 'automasapi-v*.tar.gz.sha256' -o -name 'automasapi-v*.tar.gz.asc' -o -name 'automasapi-v*-INSTALL.txt' -o -name 'automasapi-v*-RELEASE_INFO.txt' \) -exec rm -f {} \;
+    find /root/automasapi-release -mindepth 1 -maxdepth 1 -type d -name 'automasapi-v*' ! -exec test -d '{}/.git' \; -exec rm -rf {} \;
+  fi
+}
+
+run_health_checks() {
+  local fail=0
+  check() {
+    local label="$1" ok="$2"
+    if [[ "$ok" == "1" ]]; then
+      echo "PASS  ${label}"
+    else
+      echo "FAIL  ${label}"
+      fail=1
+    fi
+  }
+  check "bootstrap" "$([[ -f ${APP_ROOT}/bootstrap.php ]] && echo 1 || echo 0)"
+  check "public index" "$([[ -f ${PUBLIC_ROOT}/index.php ]] && echo 1 || echo 0)"
+  check "public path" "$([[ -d ${PUBLIC_ROOT} ]] && echo 1 || echo 0)"
+  check "config" "$([[ -f ${CONFIG_ROOT}/automasapi.conf ]] && echo 1 || echo 0)"
+  if [[ -f "${CONFIG_ROOT}/automasapi.conf" ]]; then
+    local mode
+    mode="$(stat -c '%a' "${CONFIG_ROOT}/automasapi.conf" 2>/dev/null || stat -f '%OLp' "${CONFIG_ROOT}/automasapi.conf" 2>/dev/null || echo '')"
+    if [[ "$mode" == "640" || "$mode" == "600" || "$mode" == "0640" || "$mode" == "0600" ]]; then
+      check "config permissions" 1
+    else
+      check "config permissions" 0
+    fi
+  fi
+  if [[ -d /etc/logrotate.d ]]; then
+    check "logrotate" "$([[ -f /etc/logrotate.d/automasapi ]] && echo 1 || echo 0)"
+  else
+    echo "INFO  logrotate.d not present"
+  fi
+  if [[ -f /etc/fail2ban/jail.d/automasapi.local ]]; then
+    check "fail2ban jail" 1
+  else
+    echo "INFO  fail2ban jail not installed"
+  fi
+  if [[ -f "${STATE_DIR}/firewall.backend" ]]; then
+    echo "INFO  firewall backend $(tr -d '[:space:]' <"${STATE_DIR}/firewall.backend")"
+  fi
+  if [[ -f "${CONFIG_ROOT}/automasapi.conf" ]] && grep -q 'CHANGE_ME' "${CONFIG_ROOT}/automasapi.conf"; then
+    check "placeholders cleared" 0
+  else
+    check "placeholders cleared" 1
+  fi
+  if [[ -n "$PHP_BIN" ]] && "$PHP_BIN" -l "${APP_ROOT}/bootstrap.php" >/dev/null 2>&1; then
+    check "bootstrap syntax" 1
+  else
+    check "bootstrap syntax" 0
+  fi
+  if is_activated; then
+    check "activation" 1
+  else
+    echo "INFO  activation pending"
+  fi
+  echo "URL   https://<PBX_DOMAIN>${PUBLIC_URL_PATH}"
+  return "$fail"
+}
+
+conf_first_value() {
+  local file="$1" key="$2"
+  [[ -f "$file" ]] || return 0
+  awk -F= -v k="$key" '
+    BEGIN { IGNORECASE=1 }
+    $0 ~ "^[[:space:]]*" k "[[:space:]]*=" {
+      sub(/^[^=]*=/, "", $0)
+      gsub(/\r/, "", $0)
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", $0)
+      print $0
+      exit
+    }
+  ' "$file"
+}
+
+detect_ssh_port() {
+  local port
+  port="$(conf_first_value /etc/ssh/sshd_config Port)"
+  [[ "$port" =~ ^[0-9]+$ ]] || port=22
+  printf '%s\n' "$port"
+}
+
+detect_http_ports() {
+  local ports="" f
+  for f in /etc/httpd/conf/httpd.conf /etc/httpd/conf.d/*.conf /etc/apache2/ports.conf /etc/apache2/sites-enabled/*; do
+    [[ -f "$f" ]] || continue
+    ports="${ports} $(awk 'BEGIN{IGNORECASE=1} $1=="Listen" {print $2}' "$f" | sed 's/.*://')"
+  done
+  ports="$(printf '%s\n' $ports | awk 'NF && $1 ~ /^[0-9]+$/ {print $1}' | sort -n | uniq)"
+  if [[ -z "$ports" ]]; then
+    ports="80"
+    https_available && ports="${ports}"$'\n'"443"
+  fi
+  printf '%s\n' "$ports"
+}
+
+detect_asterisk_ports() {
+  local ami sip iax rtpstart rtpend httpbind httptls
+  ami="$(conf_first_value /etc/asterisk/manager.conf port)"
+  [[ -z "$ami" ]] && ami="$(conf_first_value /etc/asterisk/manager.conf bindport)"
+  [[ "$ami" =~ ^[0-9]+$ ]] || ami=5038
+
+  sip="$(conf_first_value /etc/asterisk/sip.conf bindport)"
+  [[ "$sip" =~ ^[0-9]+$ ]] || sip=5060
+
+  iax="$(conf_first_value /etc/asterisk/iax.conf bindport)"
+  [[ "$iax" =~ ^[0-9]+$ ]] || iax=4569
+
+  rtpstart="$(conf_first_value /etc/asterisk/rtp.conf rtpstart)"
+  rtpend="$(conf_first_value /etc/asterisk/rtp.conf rtpend)"
+  [[ "$rtpstart" =~ ^[0-9]+$ ]] || rtpstart=10000
+  [[ "$rtpend" =~ ^[0-9]+$ ]] || rtpend=20000
+
+  httpbind="$(conf_first_value /etc/asterisk/http.conf bindport)"
+  httptls="$(conf_first_value /etc/asterisk/http.conf tlsbindport)"
+
+  printf 'ami=%s\n' "$ami"
+  printf 'sip=%s\n' "$sip"
+  printf 'iax=%s\n' "$iax"
+  printf 'rtp=%s:%s\n' "$rtpstart" "$rtpend"
+  [[ "$httpbind" =~ ^[0-9]+$ ]] && printf 'webrtc_http=%s\n' "$httpbind"
+  [[ "$httptls" =~ ^[0-9]+$ ]] && printf 'webrtc_https=%s\n' "$httptls"
+
+  if [[ -f /etc/asterisk/pjsip.conf ]]; then
+    awk 'BEGIN{IGNORECASE=1} $1=="bind" {print $3}' /etc/asterisk/pjsip.conf \
+      | sed 's/.*://' | awk 'NF && $1 ~ /^[0-9]+$/ {print "pjsip="$1}' | sort -u
+  fi
+}
+
+detect_firewall_backend() {
+  if command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
+    echo firewalld
+    return 0
+  fi
+  if command -v nft >/dev/null 2>&1 && nft list ruleset >/dev/null 2>&1; then
+    if nft list ruleset 2>/dev/null | grep -q 'table '; then
+      echo nftables
+      return 0
+    fi
+  fi
+  if command -v iptables >/dev/null 2>&1 && iptables -S >/dev/null 2>&1; then
+    echo iptables
+    return 0
+  fi
+  echo none
+}
+
+record_service_inventory() {
+  mkdir -p "$STATE_DIR"
+  {
+    echo "ssh=$(detect_ssh_port)"
+    echo "http=$(detect_http_ports | tr '\n' ',' | sed 's/,$//')"
+    detect_asterisk_ports
+    echo "backend=$(detect_firewall_backend)"
+  } >"${STATE_DIR}/service-ports"
+  detect_firewall_backend >"${STATE_DIR}/firewall.backend"
+  chmod 0600 "${STATE_DIR}/service-ports" "${STATE_DIR}/firewall.backend"
+}
+
+firewalld_ensure_port() {
+  local spec="$1"
+  firewall-cmd --query-port="$spec" >/dev/null 2>&1 && return 0
+  firewall-cmd --permanent --add-port="$spec" >/dev/null
+  firewall-cmd --add-port="$spec" >/dev/null
+}
+
+iptables_ensure_accept() {
+  local proto="$1" port="$2"
+  iptables -C INPUT -p "$proto" --dport "$port" -j ACCEPT >/dev/null 2>&1 && return 0
+  iptables -I INPUT -p "$proto" --dport "$port" -j ACCEPT
+}
+
+nft_ensure_accept() {
+  local proto="$1" port="$2"
+  nft list ruleset 2>/dev/null | grep -Eq "dport ${port} .*accept|${proto} dport ${port} accept" && return 0
+  if nft list chain inet filter input >/dev/null 2>&1; then
+    nft add rule inet filter input "$proto" dport "$port" accept
+  elif nft list chain ip filter INPUT >/dev/null 2>&1; then
+    nft add rule ip filter INPUT "$proto" dport "$port" accept
+  fi
+}
+
+ensure_port_allowed() {
+  local backend="$1" proto="$2" port="$3"
+  case "$backend" in
+    firewalld) firewalld_ensure_port "${port}/${proto}" ;;
+    iptables) iptables_ensure_accept "$proto" "$port" ;;
+    nftables) nft_ensure_accept "$proto" "$port" ;;
+  esac
+}
+
+ensure_rtp_allowed() {
+  local backend="$1" start="$2" end="$3"
+  case "$backend" in
+    firewalld) firewalld_ensure_port "${start}-${end}/udp" ;;
+    iptables)
+      iptables -C INPUT -p udp --dport "${start}:${end}" -j ACCEPT >/dev/null 2>&1 \
+        || iptables -I INPUT -p udp --dport "${start}:${end}" -j ACCEPT
+      ;;
+    nftables)
+      nft list ruleset 2>/dev/null | grep -q "${start}-${end}" && return 0
+      if nft list chain inet filter input >/dev/null 2>&1; then
+        nft add rule inet filter input udp dport "${start}-${end}" accept
+      elif nft list chain ip filter INPUT >/dev/null 2>&1; then
+        nft add rule ip filter INPUT udp dport "${start}-${end}" accept
+      fi
+      ;;
+  esac
+}
+
+apply_firewall_hardening() {
+  local approve="${1:-0}"
+  local backend ssh_port http_port ami sip iax rtp webrtc pjsip
+  record_service_inventory
+  backend="$(detect_firewall_backend)"
+  log "Detected firewall backend: ${backend}"
+  log "Detected service ports: $(tr '\n' ' ' <"${STATE_DIR}/service-ports")"
+
+  ssh_port="$(detect_ssh_port)"
+  ami=""
+  sip=""
+  iax=""
+  rtp=""
+
+  if [[ "$backend" == "none" ]]; then
+    if [[ "$approve" != "1" && ! -f "${STATE_DIR}/firewall.approved" ]]; then
+      log "No active firewall detected; leaving host firewall state unchanged"
+      log "Disruptive firewall enablement skipped. Approve with: touch ${STATE_DIR}/firewall.approved"
+      return 0
+    fi
+    if command -v firewall-cmd >/dev/null 2>&1; then
+      log "Operator approved enabling firewalld with detected service ports preserved"
+      systemctl enable firewalld >/dev/null 2>&1 || true
+      systemctl start firewalld >/dev/null 2>&1 || true
+      backend="firewalld"
+    else
+      log "No firewall backend available to enable"
+      return 0
+    fi
+  fi
+
+  ami="$(awk -F= '$1=="ami"{print $2}' "${STATE_DIR}/service-ports")"
+  sip="$(awk -F= '$1=="sip"{print $2}' "${STATE_DIR}/service-ports")"
+  iax="$(awk -F= '$1=="iax"{print $2}' "${STATE_DIR}/service-ports")"
+  rtp="$(awk -F= '$1=="rtp"{print $2}' "${STATE_DIR}/service-ports")"
+
+  # Additive allow rules only. Never flush, never change default policy.
+  for http_port in $(detect_http_ports); do
+    ensure_port_allowed "$backend" tcp "$http_port" || true
+  done
+  ensure_port_allowed "$backend" tcp "$ssh_port" || true
+  ensure_port_allowed "$backend" udp "$sip" || true
+  ensure_port_allowed "$backend" tcp "$sip" || true
+  ensure_port_allowed "$backend" udp "$iax" || true
+  # AMI is an administrative port and is not opened automatically.
+  if [[ "$rtp" == *:* ]]; then
+    ensure_rtp_allowed "$backend" "${rtp%%:*}" "${rtp##*:}" || true
+  fi
+  while IFS= read -r webrtc; do
+    [[ "$webrtc" == webrtc_http=* || "$webrtc" == webrtc_https=* ]] || continue
+    ensure_port_allowed "$backend" tcp "${webrtc#*=}" || true
+  done <"${STATE_DIR}/service-ports"
+  while IFS= read -r pjsip; do
+    [[ "$pjsip" == pjsip=* ]] || continue
+    ensure_port_allowed "$backend" udp "${pjsip#*=}" || true
+    ensure_port_allowed "$backend" tcp "${pjsip#*=}" || true
+  done <"${STATE_DIR}/service-ports"
+
+  if [[ "$backend" == "firewalld" ]]; then
+    firewall-cmd --reload >/dev/null 2>&1 || true
+  fi
+  log "Additive firewall allows applied for detected SSH/HTTP/HTTPS/SIP/RTP/WebRTC ports"
+}
+
+install_fail2ban_if_needed() {
+  if command -v fail2ban-client >/dev/null 2>&1 || [[ -d /etc/fail2ban ]]; then
+    return 0
+  fi
+  [[ -n "$PKG_MGR" ]] || return 0
+  log "Installing fail2ban for API authentication protection"
+  if [[ "$PKG_MGR" == "apt-get" ]]; then
+    DEBIAN_FRONTEND=noninteractive apt-get install -y fail2ban || log "WARNING: fail2ban package install failed"
+  else
+    "$PKG_MGR" install -y fail2ban || log "WARNING: fail2ban package install failed"
+  fi
+}
+
+configure_fail2ban() {
+  local pkg="${1:-}"
+  local filter_src jail_src
+  install_fail2ban_if_needed
+  [[ -d /etc/fail2ban ]] || { log "Fail2ban not available; skipping jail configuration"; return 0; }
+
+  filter_src="${pkg}/config/fail2ban/filter.d/automasapi.conf"
+  jail_src="${pkg}/config/fail2ban/jail.d/automasapi.local"
+  [[ -f "$filter_src" ]] || filter_src="${SHARE_ROOT}/config/fail2ban/filter.d/automasapi.conf"
+  [[ -f "$jail_src" ]] || jail_src="${SHARE_ROOT}/config/fail2ban/jail.d/automasapi.local"
+  [[ -f "$filter_src" && -f "$jail_src" ]] || { log "WARNING: Fail2ban templates missing"; return 0; }
+
+  mkdir -p /etc/fail2ban/filter.d /etc/fail2ban/jail.d
+  cp -a "$filter_src" /etc/fail2ban/filter.d/automasapi.conf
+  # Preserve an existing Automas jail if an operator customized it.
+  if [[ ! -f /etc/fail2ban/jail.d/automasapi.local ]]; then
+    cp -a "$jail_src" /etc/fail2ban/jail.d/automasapi.local
+  fi
+  sed -i "s#^logpath[[:space:]]*=.*#logpath  = ${LOG_ROOT}/security.log#" /etc/fail2ban/jail.d/automasapi.local
+
+  if command -v fail2ban-client >/dev/null 2>&1; then
+    if fail2ban-client ping >/dev/null 2>&1; then
+      fail2ban-client reload >/dev/null 2>&1 || true
+    elif command -v systemctl >/dev/null 2>&1; then
+      systemctl enable fail2ban >/dev/null 2>&1 || true
+      systemctl start fail2ban >/dev/null 2>&1 || true
+    fi
+  fi
+  log "Fail2ban jail automasapi configured; existing jails preserved"
+}
+
+configure_logrotate() {
+  local pkg="${1:-}"
+  local src="${pkg}/config/logrotate-automasapi"
+  [[ -f "$src" ]] || src="${SHARE_ROOT}/config/logrotate-automasapi"
+  [[ -d /etc/logrotate.d ]] || return 0
+  {
+    echo "${LOG_ROOT}/*.log {"
+    echo "    weekly"
+    echo "    rotate 8"
+    echo "    missingok"
+    echo "    notifempty"
+    echo "    compress"
+    echo "    delaycompress"
+    echo "    copytruncate"
+    echo "    create 0640 ${WEB_USER} ${WEB_GROUP}"
+    echo "}"
+  } >/etc/logrotate.d/automasapi
+  chmod 0644 /etc/logrotate.d/automasapi
+}
+
+protect_runtime_state() {
+  mkdir -p "$STATE_DIR" "$BACKUP_ROOT" "$RUNTIME_ROOT/ratelimit" "$LOG_ROOT"
+  chown root:root "$STATE_DIR" "$BACKUP_ROOT"
+  chmod 0700 "$STATE_DIR" "$BACKUP_ROOT"
+  chown "$WEB_USER:$WEB_GROUP" "$RUNTIME_ROOT" "$RUNTIME_ROOT/ratelimit" "$LOG_ROOT"
+  chmod 0750 "$RUNTIME_ROOT" "$RUNTIME_ROOT/ratelimit" "$LOG_ROOT"
+  if [[ -f "${CONFIG_ROOT}/automasapi.conf" ]]; then
+    chown root:"$WEB_GROUP" "${CONFIG_ROOT}/automasapi.conf"
+    chmod 0640 "${CONFIG_ROOT}/automasapi.conf"
+  fi
+  if [[ -f "${LOG_ROOT}/security.log" ]]; then
+    chown "$WEB_USER:$WEB_GROUP" "${LOG_ROOT}/security.log"
+    chmod 0640 "${LOG_ROOT}/security.log"
+  fi
+}
+
+apply_security_hardening() {
+  local pkg="${1:-}"
+  local apply_fw="${2:-0}"
+  protect_runtime_state
+  configure_logrotate "$pkg"
+  configure_fail2ban "$pkg"
+  apply_firewall_hardening "$apply_fw"
+}
+
+remove_security_hardening() {
+  rm -f /etc/fail2ban/jail.d/automasapi.local /etc/fail2ban/filter.d/automasapi.conf
+  rm -f /etc/logrotate.d/automasapi
+  if command -v fail2ban-client >/dev/null 2>&1 && fail2ban-client ping >/dev/null 2>&1; then
+    fail2ban-client reload >/dev/null 2>&1 || true
+  fi
+}
+
+php_validate_ip() {
+  local value="$1"
+  [[ -n "$PHP_BIN" ]] || PHP_BIN="$(command -v php || true)"
+  [[ -n "$PHP_BIN" ]] || return 1
+  "$PHP_BIN" -r 'exit(filter_var($argv[1], FILTER_VALIDATE_IP) ? 0 : 1);' "$value"
+}
+
+normalize_ip_entry() {
+  local raw="$1"
+  raw="$(printf '%s' "$raw" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+  [[ -n "$raw" ]] || return 1
+  [[ -n "$PHP_BIN" ]] || PHP_BIN="$(command -v php || true)"
+  [[ -n "$PHP_BIN" ]] || return 1
+  "$PHP_BIN" -r '
+    $raw = $argv[1];
+    if (strpos($raw, "/") !== false) {
+      $parts = explode("/", $raw, 2);
+      if (count($parts) !== 2 || !ctype_digit($parts[1])) exit(1);
+      $bin = @inet_pton($parts[0]);
+      if ($bin === false) exit(1);
+      $mask = intval($parts[1]);
+      $max = strlen($bin) * 8;
+      if ($mask < 0 || $mask > $max) exit(1);
+      echo inet_ntop($bin) . "/" . $mask;
+      exit(0);
+    }
+    $bin = @inet_pton($raw);
+    if ($bin === false) exit(1);
+    echo inet_ntop($bin);
+  ' "$raw"
+}
+
+ip_filter_enabled() {
+  local flag ips
+  flag="$(read_config_value automasapi_ip_filter | tr 'A-Z' 'a-z')"
+  ips="$(read_config_value automasapi_allowed_ips)"
+  if [[ -z "$flag" ]]; then
+    [[ -n "$ips" ]]
+    return
+  fi
+  [[ "$flag" == "enabled" || "$flag" == "1" || "$flag" == "true" || "$flag" == "yes" ]]
+}
+
+trusted_ip_list() {
+  local ips entry normalized
+  ips="$(read_config_value automasapi_allowed_ips)"
+  [[ -n "$ips" ]] || return 0
+  local IFS=','
+  for entry in $ips; do
+    normalized="$(normalize_ip_entry "$entry" || true)"
+    [[ -n "$normalized" ]] && printf '%s\n' "$normalized"
+  done
+}
+
+trusted_ip_contains() {
+  local needle="$1" item
+  while IFS= read -r item; do
+    [[ "$item" == "$needle" ]] && return 0
+  done < <(trusted_ip_list)
+  return 1
+}
+
+join_trusted_ips() {
+  local first=1 item
+  while IFS= read -r item; do
+    [[ -n "$item" ]] || continue
+    if [[ "$first" -eq 1 ]]; then
+      printf '%s' "$item"
+      first=0
+    else
+      printf ',%s' "$item"
+    fi
+  done
+}
+
+operator_source_ip() {
+  if [[ -n "${SSH_CLIENT:-}" ]]; then
+    printf '%s\n' "${SSH_CLIENT%% *}"
+    return 0
+  fi
+  if [[ -n "${SSH_CONNECTION:-}" ]]; then
+    printf '%s\n' "${SSH_CONNECTION%% *}"
+    return 0
+  fi
+  return 1
+}
+
+ip_entry_covers() {
+  local ip="$1" entry="$2"
+  [[ -n "$PHP_BIN" ]] || PHP_BIN="$(command -v php || true)"
+  [[ -n "$PHP_BIN" ]] || return 1
+  "$PHP_BIN" -r '
+    $ip = $argv[1]; $entry = $argv[2];
+    if ($ip === $entry) { exit(0); }
+    $a = @inet_pton($ip); $b = false;
+    if (strpos($entry, "/") === false) {
+      $b = @inet_pton($entry);
+      exit(($a !== false && $b !== false && $a === $b) ? 0 : 1);
+    }
+    list($subnet, $mask) = explode("/", $entry, 2);
+    $ipBin = @inet_pton($ip); $subBin = @inet_pton($subnet);
+    if ($ipBin === false || $subBin === false || strlen($ipBin) !== strlen($subBin) || !ctype_digit($mask)) exit(1);
+    $mask = intval($mask); $max = strlen($ipBin) * 8;
+    if ($mask < 0 || $mask > $max) exit(1);
+    $bytes = intdiv($mask, 8); $bits = $mask % 8;
+    if ($bytes > 0 && substr($ipBin, 0, $bytes) !== substr($subBin, 0, $bytes)) exit(1);
+    if ($bits === 0) exit(0);
+    $maskByte = (0xFF << (8 - $bits)) & 0xFF;
+    exit(((ord($ipBin[$bytes]) & $maskByte) === (ord($subBin[$bytes]) & $maskByte)) ? 0 : 1);
+  ' "$ip" "$entry"
+}
+
+list_covers_ip() {
+  local ip="$1" entry
+  [[ "$ip" == "127.0.0.1" || "$ip" == "::1" ]] && return 0
+  while IFS= read -r entry; do
+    ip_entry_covers "$ip" "$entry" && return 0
+  done < <(trusted_ip_list)
+  return 1
+}
+
+assert_no_operator_lockout() {
+  local op
+  ip_filter_enabled || return 0
+  op="$(operator_source_ip || true)"
+  [[ -n "$op" ]] || return 0
+  if ! list_covers_ip "$op"; then
+    die "Refusing change that would lock out the current operator address ${op}. Add that address first or disable the IP filter."
+  fi
+}
+
+apply_api_access_rules() {
+  detect_runtime
+  resolve_public_name ""
+  [[ -n "$APACHE_CONF_DIR" ]] || die "Apache configuration directory not found"
+  if is_activated; then
+    write_apache_conf 0
+  else
+    write_apache_conf 1
+  fi
+  apache_reload
+}
+
+write_trusted_ip_list() {
+  local joined="$1"
+  set_config_key "automasapi_allowed_ips" "$joined"
+}
+
+trusted_ip_add() {
+  local raw normalized current
+  local added=0
+  [[ $# -gt 0 ]] || die "Provide at least one IPv4/IPv6 address or CIDR"
+  current="$(trusted_ip_list)"
+  for raw in "$@"; do
+    normalized="$(normalize_ip_entry "$raw")" || die "Invalid address or CIDR: ${raw}"
+    if printf '%s\n' "$current" | grep -Fxq "$normalized"; then
+      echo "Already present: ${normalized}"
+      continue
+    fi
+    if [[ -n "$current" ]]; then
+      current="${current}"$'\n'"${normalized}"
+    else
+      current="$normalized"
+    fi
+    echo "Added: ${normalized}"
+    added=1
+  done
+  write_trusted_ip_list "$(printf '%s\n' "$current" | join_trusted_ips)"
+  apply_api_access_rules
+  [[ "$added" -eq 1 ]] || true
+}
+
+proposed_list_covers_ip() {
+  local ip="$1" entry
+  shift
+  [[ "$ip" == "127.0.0.1" || "$ip" == "::1" ]] && return 0
+  for entry in "$@"; do
+    ip_entry_covers "$ip" "$entry" && return 0
+  done
+  return 1
+}
+
+trusted_ip_remove() {
+  local raw normalized current remaining="" op
+  local remaining_items=()
+  [[ $# -gt 0 ]] || die "Provide at least one IPv4/IPv6 address or CIDR"
+  current="$(trusted_ip_list)"
+  for raw in "$@"; do
+    normalized="$(normalize_ip_entry "$raw")" || die "Invalid address or CIDR: ${raw}"
+    if ! printf '%s\n' "$current" | grep -Fxq "$normalized"; then
+      die "Address not in trusted list: ${normalized}"
+    fi
+    current="$(printf '%s\n' "$current" | grep -Fxv "$normalized" || true)"
+    echo "Removed: ${normalized}"
+  done
+  remaining="$(printf '%s\n' "$current" | sed '/^$/d')"
+  if ip_filter_enabled && [[ -z "$remaining" ]]; then
+    die "Refusing to remove the last trusted address while the IP filter is enabled"
+  fi
+  if ip_filter_enabled; then
+    op="$(operator_source_ip || true)"
+    if [[ -n "$op" ]]; then
+      mapfile -t remaining_items < <(printf '%s\n' "$remaining")
+      if ! proposed_list_covers_ip "$op" "${remaining_items[@]:-}"; then
+        die "Refusing change that would lock out the current operator address ${op}"
+      fi
+    fi
+  fi
+  write_trusted_ip_list "$(printf '%s\n' "$remaining" | join_trusted_ips)"
+  apply_api_access_rules
+}
+
+trusted_ip_enable() {
+  local ips op
+  ips="$(trusted_ip_list)"
+  [[ -n "$ips" ]] || die "Add at least one trusted IP before enabling the filter"
+  op="$(operator_source_ip || true)"
+  if [[ -n "$op" ]] && ! list_covers_ip "$op"; then
+    die "Refusing to enable the IP filter because the current operator address ${op} is not trusted"
+  fi
+  set_config_key "automasapi_ip_filter" "enabled"
+  apply_api_access_rules
+  echo "Trusted IP filter enabled"
+}
+
+trusted_ip_disable() {
+  set_config_key "automasapi_ip_filter" "disabled"
+  apply_api_access_rules
+  echo "Trusted IP filter disabled; stored addresses were preserved"
+}
+
+trusted_ip_status() {
+  local count=0
+  if ip_filter_enabled; then
+    echo "filter: enabled"
+  else
+    echo "filter: disabled"
+  fi
+  echo "addresses:"
+  while IFS= read -r entry; do
+    [[ -n "$entry" ]] || continue
+    echo "  ${entry}"
+    count=$((count + 1))
+  done < <(trusted_ip_list)
+  [[ "$count" -gt 0 ]] || echo "  (none)"
+  echo "scope: API Apache/PHP access only; SIP/RTP/AMI/WebRTC/SSH firewall rules are unchanged"
+}
+
+https_enable() {
+  https_available || die "HTTPS is not available on this Apache host; refusing to require HTTPS"
+  set_config_key "automasapi_require_https" "1"
+  apply_api_access_rules
+  echo "HTTPS required for the API"
+}
+
+https_disable() {
+  set_config_key "automasapi_require_https" "0"
+  apply_api_access_rules
+  echo "HTTPS requirement disabled; HTTP and HTTPS remain available"
+}
+
+https_status() {
+  local flag
+  flag="$(read_config_value automasapi_require_https)"
+  if [[ "$flag" == "1" ]]; then
+    echo "require_https: enabled"
+  else
+    echo "require_https: disabled"
+  fi
+  if https_available; then
+    echo "apache_https: available"
+  else
+    echo "apache_https: unavailable"
+  fi
+}
+
+security_status() {
+  echo "public_url:     /${PUBLIC_NAME}"
+  echo "activation:     $(is_activated && echo active || echo pending)"
+  trusted_ip_status
+  https_status
+  echo "fail2ban:       $([[ -f /etc/fail2ban/jail.d/automasapi.local ]] && echo configured || echo absent)"
+  echo "config:         ${CONFIG_ROOT}/automasapi.conf"
+}
+
+firewall_status() {
+  local backend
+  if [[ "$(id -u)" -eq 0 ]]; then
+    record_service_inventory
+  fi
+  backend="$(detect_firewall_backend)"
+  echo "backend:        ${backend}"
+  echo "ssh:            $(detect_ssh_port)"
+  echo "http:           $(detect_http_ports | tr '\n' ' ')"
+  if [[ -f "${STATE_DIR}/service-ports" ]]; then
+    echo "detected:"
+    sed 's/^/  /' "${STATE_DIR}/service-ports"
+  fi
+  echo "api_ip_filter:  Apache/PHP only"
+  echo "ami_port:       not opened automatically"
+  echo "policy:         additive allows only; existing SIP/RTP/AMI/WebRTC/SSH rules are preserved"
+}

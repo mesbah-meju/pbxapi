@@ -123,16 +123,6 @@ class inboundroutes extends rest {
 
         $this->module_installed = true;
 
-        if(isset($this->sql_preparation_queries) && is_array($this->sql_preparation_queries)) {
-            foreach($this->sql_preparation_queries as $query) {
-                try {
-                    $this->db->exec($query);
-                } catch(Exception $e) {
-                    // Ignore — PK may already exist.
-                }
-            }
-        }
-
         try {
             $this->data = new DB\SQL\Mapper($this->db, $this->table);
         } catch(Exception $e) {

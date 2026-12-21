@@ -36,14 +36,16 @@ cd automasapi-v1.0.0-rc.2
 sudo bash install.sh          # fresh install
 sudo bash update.sh           # existing installation
 sudo automasapi-ctl health
+sudo automasapi-ctl trusted-ip status
+sudo automasapi-ctl security status
 ```
 
 - Application code: `/opt/automasapi`
-- Public entry and landing page: `/var/www/html/automasapi`
+- Public entry and landing page: `/var/www/html/pbxapi` by default
 - Configuration: `/etc/automasapi/automasapi.conf`
 
 See `docs/DISTRIBUTION.md` for GitHub release setup, private asset download (including PuTTY), and verification.  
-See `docs/INSTALL.md` for activation, database grants, update, uninstall, and rollback.  
+See `docs/INSTALL.md` for install, update, uninstall, rollback, and optional firewall approval.  
 See `docs/COMPATIBILITY.md` for ERP / e-commerce client compatibility notes.  
 See `docs/CDR_REPAIR.md` for CDR retrieval (`/cdr/records`, `/cdr/latest`, `/cdr/bounds`, `/cdr/schema`) and authenticated schema repair.  
 See `docs/RELEASE.md` for maintainer release packaging.  
@@ -54,8 +56,8 @@ See `CHANGELOG.md` for release notes.
 <a name='usage'></a>
 ## Usage
 
-Send GET, POST, PUT, and DELETE requests to `https://yourserver/automasapi/resource`.  
-To act on one item, use `https://yourserver/automasapi/resource/id`.
+Send GET, POST, PUT, and DELETE requests to `https://yourserver/pbxapi/resource`.  
+To act on one item, use `https://yourserver/pbxapi/resource/id`.
 
 Verbs that accept the item id are GET, DELETE, and PUT
 

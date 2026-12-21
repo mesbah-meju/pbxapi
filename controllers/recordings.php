@@ -107,8 +107,12 @@ class recordings extends rest {
 
         // insert or remove feature code
         if(isset($input['feature_code_enabled'])) {
-            $recid = $f3->get('PARAMS.id');
+            $recid = preg_replace('/[^0-9]/', '', (string)$f3->get('PARAMS.id'));
             $name = isset($input['name'])?$input['name']:$this->data->name;
+            if ($recid === '') {
+                $errors[]=array('status'=>'422','detail'=>'Invalid record id');
+                $this->dieWithErrors($errors);
+            }
             if($input['feature_code_enabled']=='yes') {
                 $query = "DELETE FROM featurecodes WHERE modulename='recordings' AND featurename=?";
                 $db->exec($query,array('edit-recording-'.$recid));
@@ -186,6 +190,10 @@ class recordings extends rest {
         $allids = explode(",",$f3->get('PARAMS.id'));
 
         foreach($allids as $oneid) {
+            $oneid = preg_replace('/[^0-9]/', '', (string)$oneid);
+            if ($oneid === '') {
+                continue;
+            }
             $query = "DELETE FROM featurecodes WHERE modulename='recordings' AND featurename=?";
             $db->exec($query,array('edit-recording-'.$oneid));
         }
@@ -227,6 +235,11 @@ class recordings extends rest {
         }
 
         $tmp = $FILES['file']['tmp_name'];
+        if (!is_uploaded_file($tmp) || !security::isWavUpload($tmp)) {
+            $db->exec("DELETE FROM recordings WHERE id=?", array($insertid));
+            $errors[]=array('status'=>'422','detail'=>'Only wav files with safe names are supported');
+            $this->dieWithErrors($errors);
+        }
         $actualfilename = $FILES['file']['name'];
         $ext = strtolower(pathinfo($actualfilename, PATHINFO_EXTENSION));
         $fname = isset($post['filename']) ? $post['filename'] : $FILES['file']['name'];

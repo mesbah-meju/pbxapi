@@ -2,10 +2,10 @@
 
 ## Preserved for existing ERP / e-commerce clients
 
-- `POST /automasapi/authenticate` with Issabel AMI username/password (`admin` + `amiadminpwd`)
+- `POST /pbxapi/authenticate` with Issabel AMI username/password (`admin` + `amiadminpwd`). Existing `/automasapi` installs keep that path on update.
 - Response fields: `access_token`, `expires_in`, `refresh_token`, `token_type`
-- Legacy renew: `GET /automasapi/authenticate/renewtoken?refresh_token=…&access_token=…`
-- Preferred renew: `POST /automasapi/authenticate/renewtoken` with JSON body
+- Legacy renew: `GET /pbxapi/authenticate/renewtoken?refresh_token=…&access_token=…`
+- Preferred renew: `POST /pbxapi/authenticate/renewtoken` with JSON body
 - Endpoint names, HTTP methods, and JSON payload shapes for trunks, routes, CoS, ring groups, queues, inbound routes, extensions, CDR, manager (click-to-call), and Apply Config
 - Existing `/cdr/records` clients that omit `aggregate` and `collapse` still receive raw keyset pages; new fields such as `scanned_count` are additive
 - Go CDR clients may use `/cdr/schema`, `/cdr/latest`, `/cdr/bounds`, `aggregate=logical_sessions`, and `POST /cdr/db-repair` with `confirm=apply-cdr-schema-repair` after installer provisioning. The Go client does not send the server approval secret; that secret is not treated as client approval
@@ -14,9 +14,12 @@
 ## Optional additions (non-breaking)
 
 - Dedicated Automas API credentials (`automasapi_auth_user` + bcrypt hash)
-- Trusted IP allowlists
+- Trusted IP allowlists, including IPv4, IPv6, and CIDR, managed with `automasapi-ctl trusted-ip`
 - Auth rate limiting / lockout
 - Dedicated least-privilege database user
+- Optional HTTPS requirement (`automasapi-ctl https enable|disable`)
+- Persistent security and firewall status through `automasapi-ctl security status` and `automasapi-ctl firewall status`
+- Fail2ban protection for API authentication failures
 
 ## Remaining security risks (accepted for compatibility)
 
@@ -30,9 +33,8 @@
    Any valid JWT can read SIP/trunk secrets. Protect tokens, TLS, and IP allowlists.
 
 4. **Issabel package upgrades**  
-   May restore `/var/www/html/pbxapi`. Installer and upgrade keep an Apache deny for that path; operators should monitor package updates.
+   May restore original `/var/www/html/pbxapi` files. Re-run `update.sh` after such package changes.
 
-## Unavoidable integration change
+## Public URL
 
-Base URL path changes from `/pbxapi` to `/automasapi`.  
-Clients must point to `https://PBX_DOMAIN/automasapi` (or a reverse-proxy equivalent). Authentication payloads otherwise remain compatible.
+Fresh installs default to `https://PBX_DOMAIN/pbxapi` so existing ERP and CRM clients keep their current base path. An optional `--public-name` may be set only during a fresh install. Updates preserve the installed public URL.

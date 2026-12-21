@@ -122,6 +122,7 @@ jobs:
             echo "tar -xzf automasapi-v${VER}.tar.gz"
             echo "cd automasapi-v${VER}"
             echo "sudo bash install.sh"
+            echo "sudo automasapi-ctl health"
             echo '```'
             echo
             echo "### Update"

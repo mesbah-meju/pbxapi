@@ -470,10 +470,24 @@ class cdr
             $type
         ) === 1;
 
+        $safeColumns = array();
+        foreach (array_column($columns, 'COLUMN_NAME') as $columnName) {
+            if (security::safeSqlIdent($columnName) !== false) {
+                $safeColumns[] = $columnName;
+            }
+        }
+        $pkName = $primaryKey === null ? null : $primaryKey['COLUMN_NAME'];
+        if ($pkName !== null && security::safeSqlIdent($pkName) === false) {
+            $pkName = null;
+            $supported = false;
+        }
+
         return array(
-            'columns' => array_column($columns, 'COLUMN_NAME'),
-            'primary_key_columns' => array_column($primaryKeys, 'COLUMN_NAME'),
-            'primary_key_column' => $primaryKey === null ? null : $primaryKey['COLUMN_NAME'],
+            'columns' => $safeColumns,
+            'primary_key_columns' => array_values(array_filter(array_column($primaryKeys, 'COLUMN_NAME'), function ($name) {
+                return security::safeSqlIdent($name) !== false;
+            })),
+            'primary_key_column' => $pkName,
             'primary_key_type' => $type,
             'numeric_keyset_pagination_supported' => $supported,
             'maximum_cursor' => $supported ? $this->maximumCursor($type) : null,
@@ -525,7 +539,10 @@ class cdr
     {
         $quoted = array();
         foreach ($columns as $column) {
-            $quoted[] = '`' . str_replace('`', '``', $column) . '`';
+            if (security::safeSqlIdent($column) === false) {
+                continue;
+            }
+            $quoted[] = '`' . $column . '`';
         }
         return implode(', ', $quoted);
     }
