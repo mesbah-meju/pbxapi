@@ -1,6 +1,6 @@
 # Automas API package checksums (SHA-256)
 # Vendor: Automas Technologies
-# Version: see VERSION (1.0.0-rc.1 staging)
+# Version: see VERSION (1.0.0-rc.2 staging)
 #
 # Official release archives embed a generated checksums.sha256 produced by
 # scripts/build-release.sh. GitHub Releases also publish ARCHIVE.tar.gz.sha256.
@@ -8,30 +8,127 @@
 # Maintainer regenerate (Linux packaging host):
 #   bash scripts/build-release.sh --version "$(tr -d '[:space:]' < VERSION)"
 #
-# Distributable inventory (paths relative to package root):
-# VERSION
-# manifest.json
-# README.md
-# install.sh
-# update.sh
-# upgrade.sh
-# uninstall.sh
-# rollback.sh
-# verify-release.sh
-# bootstrap.php
-# index.php
-# readme.php
-# Parsedown.php (optional)
-# bin/automasapi-ctl
-# public/
-# lib/
-# models/
-# controllers/
-# config/automasapi.conf.example
-# config/apache-automasapi.conf.example
-# docs/INSTALL.md
-# docs/COMPATIBILITY.md
-# docs/CDR_REPAIR.md
-# docs/DISTRIBUTION.md
-# docs/RELEASE.md
-# keys/automasapi-release-public.asc (optional)
+# Digest lines below cover the source package inventory for 1.0.0-rc.2.
+# The tagged GitHub Actions build regenerates archive-internal checksums.
+2d0b80db58fb045cdaa2c71e85272aa4573147c895ca417047042a9e62eade93  ./bin/automasapi-ctl
+3c992caf9178747344fea3e7c170512826446a3c2eba46d7239a0d3082c630d7  ./bootstrap.php
+78133f8c8f338d82deea9be427aa6f4c13eb9326b1c1518255cd0c65fe58c19f  ./CHANGELOG.md
+0eebd30023a64ad53046c39a833d8e4520dce725eb2bbba2b32db57cb39b59aa  ./config/apache-automasapi.conf.example
+04e2500f6e87d28fe690616024e483fbb45e3e5b2b03370372a1e6a4857f697d  ./config/automasapi.conf.example
+c946c31f564bacc8a5c6669342a4780123ad2b9c306dc718f9a37eb6b6dde36d  ./controllers/alldestinations.php
+9baa0dcab4ed85ab3912c97eef30242b22f3aa0bea2d56a251090edabdef0208  ./controllers/allextensions.php
+17cefd896294c31016a47cc69e7147874c88efe82f61572dbcc1412934d89969  ./controllers/announcements.php
+8a5fe7a894c762899ec27aeec6a1a5a3a5e66a9a1b18c62b1ea058dacc2d6ec8  ./controllers/authenticate.php
+d328baf71455547ce9ff0e75afc9c3c4a18dfccc2a5f1a2ce168f6eba78696f4  ./controllers/blacklist.php
+2b66e46ad98505608f88416fef02f0396e7b3768f57d62ab92205cf98c4882a1  ./controllers/bosssecretary.php
+357dda1034c397ac4d83423dae2797ffe314fc71501c981fa8be8f293b8f6519  ./controllers/callback.php
+f42e73ba0b2e59aa52234c5ea54439d9c623dbcd30b82bce9005f4d3acb4f147  ./controllers/callflow.php
+07b592f8e6f617519ada6f26a046a114444dc744308bfa88c7d9f38e7f7af4b1  ./controllers/cdr.php
+f8838ce5ef29bbb2050367b4a7f4d40d09d2c90a7139eba0d945c5cbdb5a9371  ./controllers/cdrrepair.php
+b937b13d2862fc857668bdc126e91e69274db9f59daa198813db0b5de7d1631c  ./controllers/cidlookup.php
+f6d6a0fa372076fb2b6f37625c5fe3b30e61e38ba6385c5947ab939a7d38fe46  ./controllers/classofservice.php
+8580647b05bb2602c754fa98f7c5cff87fdc72908ea1151e42797f44935123e4  ./controllers/classofserviceadmin.php
+fa9488a646e248ba4e265d68ee8d9742033101ecec3edb8c4fccaee61eb37e06  ./controllers/conferences.php
+2885033f42803ab3d6715ead33e19fd3e3e4adfe10ee43cdf49452b10d6a2dd0  ./controllers/customdestinations.php
+441e7ce9d8cf09b757e55150adf9a9d01c00796681b70657697f5c2b98972d89  ./controllers/customextensions.php
+0e40e51d65d20b8cfedf87f700bb57f311a8215b47c1fad45d54432835e2664a  ./controllers/dahdichanneldids.php
+f0625af70a9eef1fab1c6f09e6e101f88ea549cfe6c14c2257a650cf03a2463f  ./controllers/dialplaninjection.php
+a09792a2768cae0a3f49e22336193e63ae8552052e4bcbd58ab4cd6e03e358eb  ./controllers/disa.php
+c21687b65a7c30fa93c86fc84d24c3e296166a894596106a49418640c2853ea4  ./controllers/dynamicroutes.php
+83762ad38805c3163bcbd338a70761f7570eb2697ffeb1a1241fedd9e3b311e2  ./controllers/extensions.php
+f6653aa9502788c69f83567e4bb96ce7ae224a744e1822523a92f78715cfb6ec  ./controllers/featurecodes.php
+c6e05c3656a5c0ad28a8ca85709656662f5d066ac51d797383b323abb89999ff  ./controllers/inboundroutes.php
+4dbd97b7bcf31b85d697033dcd328d49863380c6d623d600fcd5d6221246b18c  ./controllers/ivr.php
+5e3fd12751047ea9c6372222f02d582b016198af5baffeca311f9d7ffa58667d  ./controllers/languages.php
+fb0c1d55ce4af2b29036be44f7df3ecceee9a45ff7941a8abb73e665e4c7ca35  ./controllers/mailboxes.php
+b7fa97a6aad424a89583348c2f6bfb5ccbceacb2c917ef8ec398ae5e8bccb34f  ./controllers/manager.php
+66a48b7044019d1b85fc8070b32ec5e57846c9d8799e9859d73ddc132070634c  ./controllers/miscapplications.php
+df810e4f018d977776667647b4bd9e8ff353f2dfe565241799cfe2e5c93aa113  ./controllers/miscdestinations.php
+13621931f8d0dca16545cefdd57c12b3bf5a2d3b63cc41e867e1d7e9f50b0ffc  ./controllers/modules.php
+36f4e6760686ffdeba9a070d660041e6cdb64c65e921ec664bc75d3764d28727  ./controllers/musiconhold.php
+47337eddc304ff4249327699e8e5f0cfcde948e1fad335139a65632bcabe5210  ./controllers/outboundroutes.php
+289edcd2a5299a0bddaad173cfda3eded6aa6a4d53042c2d32c75299f111f8c8  ./controllers/paging.php
+58b70f2686125feb2c6ca16e9d4131d5543a3989761d0521769bd1530a93795a  ./controllers/parkinglots.php
+ae7a7927081f9d2d697dd8e0ba9499ec7229a161986ba450c139cb8d73e478f6  ./controllers/pinsets.php
+1dc1bfefdb59052f8471f9c091cdccacae916bb39aad9eb180d5b0d6046d8fd3  ./controllers/queuepriorities.php
+fad3ee972601ac9efa60946c64f90d19619c9b8ad336524c1592108b7b1720c0  ./controllers/queues.php
+3d1e3017e718526a40f246520b5a4369d75479953c55a6fff6ae0bedc09ef14b  ./controllers/recordingrules.php
+16e4684e5b9fca15e6c4579665e21a14aee1db97b8dcca3329958192e34c6323  ./controllers/recordings.php
+a531c73c13da345676a70a85b700d06056a4cb493c849f5437f270678de649bf  ./controllers/ringgroups.php
+add61a91f9854fff0c03770336507ad28aae9a59ddf2ab5da1a396153e3341b5  ./controllers/routecongestionmessages.php
+cf45469dba1eb48876fd6e51616a465f7e988aa61b303ffa96097d00763658d3  ./controllers/setcallerid.php
+81b31d9132dd7efe0b5bba81732a20bb275159865fa6d10294dc7ab8a87b2ebb  ./controllers/systemrecordings.php
+ea01a72722531b767e2e27bbbbbbbd7eba64bb937c5f544bb4b57a2def88f469  ./controllers/timeconditions.php
+e6e2ff7859656605a394d0425bd334fc3abedac5da5497797f6ef1af644f5547  ./controllers/timegroups.php
+b77d10cb99441951b1cd16222e49406836d0416164d88ae8b97cc91b7e78589e  ./controllers/trunks.php
+58f64d6bfb3dfe706d7cc4a96b6725f0a94c087b34681fea58922e2c7f2d0b2c  ./controllers/vmblast.php
+4deea44d5fd5906565422e8909bcfa921f5f0eb312fec40db2b5c982b3723102  ./controllers/writequeuelog.php
+e629cf87ef284b11f741ab9cd20ec1c1af21b15207206ab1d78bad62b3b0ba79  ./docs/CDR_REPAIR.md
+4fc58f57c44b4b74774de3a67aa4f501861a9b47ca47fe403f60f8f11beda38f  ./docs/COMPATIBILITY.md
+42520db0f61ceb00c5d8ace3290cf756893c5af18d494b19bdac1b87d258a761  ./docs/DISTRIBUTION.md
+098c36d203eb6d7039e05a73d536d2705faf66dc0eb76a9429872226da08f71e  ./docs/INSTALL.md
+a93c3db7c179205d365bd68235912141327b11df94c98253f2f64ecbc640b75d  ./docs/RELEASE.md
+79c5ff25122b59da7be2f363d8de109a97f3d56e2fda3bf9d4cfe028d30268c8  ./index.php
+ed60ed3327310bf170e3d03d4154ca6f1cbbf09919070920daa88c421725a5a4  ./install.sh
+6607b81ca2254a3efa64c74500d8210c7ed1b45dab0b77538c269d50e24371b6  ./lib/audit.php
+96971f90d786761446790277afd2197a35dd61e7f8b8032ddc0f81cf7c0ea15f  ./lib/auth.php
+a6904bf2c3c08f25c92ed55f39b3a26c3478a5fdc1eeac480fc4f6885f0984b5  ./lib/base.php
+ec3b5dc161c7e3030e836b7212a7cf82d73208b0cf7a00171335b3d181d529c6  ./lib/basket.php
+e2f89eb3bd8f868646e55280f2a94ba49e3c4e0d23550922c4552dae2bc21f9e  ./lib/bcrypt.php
+2cc983ef4c6c23f4eff99d0491fcdec5e39fa2fc14615a4422ea53763655a931  ./lib/CHANGELOG
+67469086b583966e9132bd742c1e923136b06945a9606547109dc9d87410bfbd  ./lib/cli/ws.php
+854ca206661bcc6b042477acb60756f0365cb879b961060afc9024d340941f87  ./lib/code.css
+0b871e131b18db512a44f1934e0f75224e4752205a94904bbff5c56860079616  ./lib/COPYING
+f61efddff45c645f4ec7ce3ed84a88585c5d305412c00c6930fe37f71d063b83  ./lib/db/cursor.php
+58522493f91a8687d859ca7b6e6ec6d4e536cea2246d6ba7bd85ea6ec898b064  ./lib/db/jig.php
+9bc564160de158b0b223fb620b8fdbf9fb1bc2ecc9c463202a372a9a76c01fdb  ./lib/db/jig/mapper.php
+852612a26d943594d86adfbaf99dcb99b52589387d319ce1b8f8485f5fb63990  ./lib/db/jig/session.php
+21aee0b3db9ccc31c0210232bc0c6275cdbfb4d560d8ad761d20d8ffd04aa60a  ./lib/db/mongo.php
+4ebc5256d66b8f8dff8397e5c43da3dc18528d8267f3acbbf3aa6ba8d6385265  ./lib/db/mongo/mapper.php
+1e331b2082133c91617053f9d32c6eb6dd856c54262bd24a79a6f3eb86dc3a8c  ./lib/db/mongo/session.php
+ce3c4ea93609b25bbe2fe955bd93e7ea5f2cb8be41a226ee35366434143f94ef  ./lib/db/sql.php
+be409ad23efcfc6e2ece99e4123e4b11076d5746f0736c5ba56d239a4375057c  ./lib/db/sql/mapper.php
+be132382c290398400b7e556bdba28b2d3548cef151b8d41c16f5f55f93f5e3d  ./lib/db/sql/session.php
+b8fc7f6230b4d0b45476a8a3f48b48736d730b53b522fcb53297df104cd3cb9b  ./lib/f3.php
+f6d8918371c2986c69986244c5c1423129abc1a8769e2a2f79df8f35567ab758  ./lib/image.php
+d39a5e38834d0a7d65f4638b35e6df42efd9ef7a12d8137d830b3afc336fc0e0  ./lib/log.php
+2f83adcba8ccba910f7c583767ee816469448bdfc4cfcf6c48885b78d822b9eb  ./lib/magic.php
+381f668206a292bd007416f0ab243ec673a86bc12af563ecfdd1809b35ba2898  ./lib/markdown.php
+1fa5f96bac58630cb24a1a0dad3378c2cfc5f5d943a96ac6f1dd442132f64ab0  ./lib/matrix.php
+7f8b420b8f372c4cd3c1dc07b27c009a9f6ce81b65cf07234deea6e70a78672e  ./lib/session.php
+e42ecd250b1584d06d687d9ddef2b8b0f7baae7f9edf87d5c408c6e893f4a25d  ./lib/smtp.php
+5530438ed7c77ceaf63a6854d45bd7d387cd508922f1dbf832a8ceb7c3d0ea43  ./lib/template.php
+0e9afe9df8bf0ff66c815bd558da907a5d4f545b33e1359676bd0a60d069eb3b  ./lib/test.php
+4918819914acb2b54254bfc6f634759ce97145dcadab75fadc9f0a67aba5de42  ./lib/utf.php
+51e6d5d6732a2b3d24fd54be721207fb3318d38c1d68e6a8633b228e1db913fc  ./lib/web.php
+7a0e48bf2d9567de1f7d330ed5a1127b3b9d1817e1fb7ac925e09b2b05f9b89a  ./lib/web/geo.php
+789730a86471ddcf913df77e317e8b93107fcd21c4c86b4be3a01a33a14287eb  ./lib/web/google/recaptcha.php
+d9d0506f19b3d3fdd916db5c06b69a6fe22c9c2d18edb83d26a4431e33872450  ./lib/web/google/staticmap.php
+631bf4b27ced6062a543b26854d64d3c258efbfd4b403c6870317e897995ca5b  ./lib/web/oauth2.php
+b41c9e06ff795b639c21077333e106a8068eb4af094cd6dd4d052bf869fed6f3  ./lib/web/openid.php
+1d5d549646fc8fa94194a88f209d9587b41a09affe77a0227ceab9b4e85d965d  ./lib/web/pingback.php
+a5b20a080d213a2c7047736ebd5a293dd3a8ea9b273fef5d0b2cbaa3ea2a4cb1  ./manifest.json
+10ffa59bb88658ed3b71395f52de1de0cc9c0d7b20e0e8823ead81a066a4ff10  ./models/asmanager.php
+33fa3f7b4c24d1edcbddb81f47c38f702e5a4881be613f77eb966bd9374b3367  ./models/asteriskmanager.php
+d6484ed2d1cb74f73b7d065effaf969ad549081f00bd196b25acce99d8197c8a  ./models/authorize.php
+bda394f96ee4859c6e06f8943063fbddcff2c406a9579e9c431f772291c4b498  ./models/Firebase/JWT/BeforeValidException.php
+9a77056a109edf09f6b481ad8f92f1459d0d2adbc2513773c51ea7ae0b044719  ./models/Firebase/JWT/ExpiredException.php
+2454ed0c0208b682155941ff27fe379a71c13dd74cc74ccfcef0d3e979401b24  ./models/Firebase/JWT/JWT.php
+5848db8e2f1afc4e5c5bd77add3a3248f60542997026d614425f8920024efcd1  ./models/Firebase/JWT/SignatureInvalidException.php
+a3ba8270936e8a0e7db49a921363577184cdca0f530e0c97bde5df5f9590f260  ./models/help.php
+616601f4e2cbd1aa49e39f37cfefc10b5f100aa6fe669d83299222210a34c886  ./models/jwtauth.php
+87dbd399a226a80a7a4432fd1781b82d9cf93dfe62bf4c95f5f26c2f510a352c  ./models/rest.php
+5ad434d7511d75a0c8a99aee53e24c316145857046e5aaf73bfda44424ea7789  ./models/security.php
+65f314702b42d2c5e3d32950de3cf1f2bf538252c6c49f83da0063b9c9a8013b  ./Parsedown.php
+167ab1ba83cde8a68e8cc330283da06dd5518956c855624a9a12f1cf6cbf089e  ./public/.htaccess
+0548c864bbb7697f381874cfe33d1696f4440311e1948486e4315f58649f414a  ./public/assets/landing.css
+28f255799303e5331cb87d70159e3ce32a0ad82c594958f59fcfd02ba694547f  ./public/index.html
+7a9285425394f6c8970ebee3422d362d0bc9abbcfd2fb077580ccfe1699fd689  ./public/index.php
+de93992ab6fadfc622f16806c35ecba2da4dba7f42af5ad37e33bd17ebd459d1  ./README.md
+b16fc1af9875540c1f53c438f49dbec25c52ae18dd61cdb5f5be6c106aac352e  ./readme.php
+97f18c52d8f8ffa7ca29ab25f7842583f49b84458fc77948b080d1a61bfa00a6  ./rollback.sh
+52da70479a22a04a6a7e9e5c0d2cfc65f79b45bab28f13cddd734038e8076310  ./uninstall.sh
+c89055396b2ff591c6ff0c7ff32da4dd672b932abec49f3f7fbf49901a1b617b  ./update.sh
+a492fb0d959a7265d16a32ca2a0f555dabadabfe84472f0f7404b494bb689fc9  ./upgrade.sh
+f0d4d1f2c976ff1d1f1a5bd770869bcd0d6c27f483f1f843588a099562fe3501  ./verify-release.sh
+4d4696089c6793b32cba6f322f524884515fdbb14b51db157d9fa359aef2b067  ./VERSION

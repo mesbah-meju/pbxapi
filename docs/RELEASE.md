@@ -3,14 +3,16 @@
 ## Versioning
 
 - File: `VERSION` (single line, no `v` prefix)
-- Git tags: `v` + VERSION (example: `v1.0.0-rc.1`)
-- Archive name: `automasapi-v1.0.0-rc.1.tar.gz`
+- Git tags: `v` + VERSION (example: `v1.0.0-rc.2`)
+- Archive name: `automasapi-v1.0.0-rc.2.tar.gz`
+- Changelog: `CHANGELOG.md`
 
-Initial staging release: **1.0.0-rc.1**
+Current staging release: **1.0.0-rc.2**  
+Previous staging release: **1.0.0-rc.1**
 
 ## Maintainer checklist
 
-1. Update `VERSION` and changelog notes as needed.
+1. Update `VERSION`, `CHANGELOG.md`, and release notes as needed.
 2. `bash scripts/validate-manifest.sh`
 3. `bash scripts/build-release.sh --version $(tr -d '[:space:]' < VERSION)`
 4. Optional: `AUTOMASAPI_GPG_KEY_ID=… bash scripts/sign-release.sh dist/automasapi-v….tar.gz`

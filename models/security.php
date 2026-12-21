@@ -89,11 +89,37 @@ class security {
         $f3->set('DB_PORT', self::confVal($conf, array('automasapi_db_port', 'pbxapidbport'), '3306'));
         $f3->set('DB_NAME', self::confVal($conf, array('automasapi_db_name', 'pbxapidbname'), 'asterisk'));
         $f3->set('CDR_DB_NAME', self::confVal($conf, array('automasapi_cdr_db_name', 'pbxapicdrdbname'), 'asteriskcdrdb'));
+        $f3->set('CDR_DB_TIMEOUT', self::confInt($conf, array('automasapi_cdr_db_timeout'), 60, 5));
 
         // Narrow maintenance account used only for approved CDR ALTER repair (optional until repair is used).
-        $f3->set('CDR_MAINT_DB_USER', self::confVal($conf, array('automasapi_cdr_maint_db_user')));
-        $f3->set('CDR_MAINT_DB_PASS', self::confVal($conf, array('automasapi_cdr_maint_db_pass')));
-        $f3->set('CDR_REPAIR_APPROVAL_TOKEN', self::confVal($conf, array('automasapi_cdr_repair_approval_token')));
+        $maintUser = self::confVal($conf, array('automasapi_cdr_maint_db_user'));
+        $maintPass = self::confVal($conf, array('automasapi_cdr_maint_db_pass'));
+        $approvalToken = self::confVal($conf, array('automasapi_cdr_repair_approval_token'));
+        if (self::isPlaceholderSecret($maintUser)) {
+            $maintUser = '';
+        }
+        if (self::isPlaceholderSecret($maintPass)) {
+            $maintPass = '';
+        }
+        if (self::isPlaceholderSecret($approvalToken)) {
+            $approvalToken = '';
+        }
+        $f3->set('CDR_MAINT_DB_USER', $maintUser);
+        $f3->set('CDR_MAINT_DB_PASS', $maintPass);
+        $f3->set('CDR_REPAIR_APPROVAL_TOKEN', $approvalToken);
+
+        // Host-side maintenance enablement. Missing keys stay disabled. Installer
+        // provisioning may enable the flag after creating secrets; ALTER still
+        // requires an authenticated administrator and explicit client confirmation.
+        $repairFlag = strtolower(self::confVal(
+            $conf,
+            array('automasapi_cdr_repair', 'pbxapicdrrepair'),
+            'disabled'
+        ));
+        $f3->set(
+            'CDR_REPAIR_ENABLED',
+            in_array($repairFlag, array('enabled', '1', 'true', 'yes'), true)
+        );
 
         $f3->set('API_AUTH_USER', $apiUser);
         $f3->set('API_AUTH_HASH', $apiHash);
@@ -143,6 +169,11 @@ class security {
             }
         }
         return $default;
+    }
+
+    public static function isPlaceholderSecret($value) {
+        $value = trim((string)$value);
+        return $value === '' || stripos($value, 'CHANGE_ME') === 0;
     }
 
     public static function confInt($conf, $keys, $default, $min = null) {

@@ -158,6 +158,7 @@ deploy_files() {
   else
     log "Preserving existing ${CONFIG_ROOT}/automasapi.conf"
   fi
+  ensure_missing_config_keys
   cp -a "${PKG_DIR}/config/apache-automasapi.conf.example" "${CONFIG_ROOT}/apache-automasapi.conf.example"
 
   mark_step deploy
@@ -195,6 +196,268 @@ apply_permissions() {
   mark_step perms
 }
 
+read_config_value() {
+  local key="$1"
+  local conf="${CONFIG_ROOT}/automasapi.conf"
+  awk -F= -v k="$key" '
+    $0 ~ "^[[:space:]]*" k "=" {
+      sub(/^[^=]*=/, "", $0)
+      gsub(/\r$/, "", $0)
+      print $0
+    }
+  ' "$conf" | tail -n1 | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'
+}
+
+is_placeholder_value() {
+  local value="${1:-}"
+  value="$(printf '%s' "$value" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+  [[ -z "$value" || "$value" == CHANGE_ME* ]]
+}
+
+append_config_key_if_missing() {
+  local key="$1"
+  local line="$2"
+  local conf="${CONFIG_ROOT}/automasapi.conf"
+  if ! grep -Eq "^[[:space:]]*${key}=" "$conf"; then
+    printf '%s\n' "$line" >>"$conf"
+    log "Added missing config key ${key} without changing existing settings"
+  fi
+}
+
+set_config_key_if_placeholder() {
+  local key="$1"
+  local value="$2"
+  local conf="${CONFIG_ROOT}/automasapi.conf"
+  local current
+  current="$(read_config_value "$key")"
+  if grep -Eq "^[[:space:]]*${key}=" "$conf"; then
+    if is_placeholder_value "$current"; then
+      awk -v k="$key" -v v="$value" '
+        BEGIN { done=0 }
+        $0 ~ "^[[:space:]]*" k "=" {
+          if (!done) { print k "=" v; done=1; next }
+        }
+        { print }
+        END { if (!done) print k "=" v }
+      ' "$conf" >"${conf}.tmp"
+      mv "${conf}.tmp" "$conf"
+      log "Filled placeholder config key ${key}"
+    fi
+  else
+    printf '%s\n' "${key}=${value}" >>"$conf"
+    log "Added missing config key ${key}"
+  fi
+}
+
+ensure_missing_config_keys() {
+  local conf="${CONFIG_ROOT}/automasapi.conf"
+  [[ -f "$conf" ]] || return 0
+  # Append only absent keys. Existing credentials, JWT, allowlists and repair
+  # secrets are never rewritten.
+  append_config_key_if_missing "automasapi_cdr_db_name" "automasapi_cdr_db_name=asteriskcdrdb"
+  append_config_key_if_missing "automasapi_cdr_db_timeout" "automasapi_cdr_db_timeout=60"
+  append_config_key_if_missing "automasapi_cdr_repair" "automasapi_cdr_repair=disabled"
+  append_config_key_if_missing "automasapi_cdr_maint_db_user" "automasapi_cdr_maint_db_user=automasapi_maint"
+  append_config_key_if_missing "automasapi_cdr_maint_db_pass" "automasapi_cdr_maint_db_pass="
+  append_config_key_if_missing "automasapi_cdr_repair_approval_token" "automasapi_cdr_repair_approval_token="
+}
+
+generate_secret() {
+  php -r 'echo bin2hex(random_bytes(32));'
+}
+
+sql_escape() {
+  printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e "s/'/''/g"
+}
+
+quote_mysql_cnf() {
+  local value="$1"
+  value="${value//\\/\\\\}"
+  value="${value//\"/\\\"}"
+  printf '"%s"' "$value"
+}
+
+mysql_with_defaults() {
+  local user="$1" pass="$2"
+  shift 2
+  local cnf rc=0
+  cnf="$(mktemp)"
+  chmod 0600 "$cnf"
+  {
+    printf '%s\n' '[client]'
+    printf 'user=%s\n' "$(quote_mysql_cnf "$user")"
+    printf 'password=%s\n' "$(quote_mysql_cnf "$pass")"
+    printf '%s\n' 'host=localhost'
+  } >"$cnf"
+  mysql --defaults-extra-file="$cnf" "$@" || rc=$?
+  rm -f "$cnf"
+  return "$rc"
+}
+
+mysql_root_sql() {
+  local rootpw="$1"
+  local sql="$2"
+  printf '%s\n' "$sql" | mysql_with_defaults root "$rootpw"
+}
+
+mysql_root_query() {
+  local rootpw="$1"
+  local sql="$2"
+  printf '%s\n' "$sql" | mysql_with_defaults root "$rootpw" --batch --skip-column-names
+}
+
+mysql_user_exists() {
+  local rootpw="$1" user="$2"
+  local count
+  count="$(mysql_root_query "$rootpw" "SELECT COUNT(*) FROM mysql.user WHERE User='$(sql_escape "$user")' AND Host='localhost'")" || return 2
+  count="$(printf '%s' "$count" | tr -d '[:space:]')"
+  [[ "$count" == "1" ]]
+}
+
+set_mysql_password() {
+  local rootpw="$1" user="$2" pass="$3"
+  local esc_user esc_pass
+  esc_user="$(sql_escape "$user")"
+  esc_pass="$(sql_escape "$pass")"
+  if mysql_root_sql "$rootpw" "ALTER USER '${esc_user}'@'localhost' IDENTIFIED BY '${esc_pass}'"; then
+    return 0
+  fi
+  if mysql_root_sql "$rootpw" "SET PASSWORD FOR '${esc_user}'@'localhost' = PASSWORD('${esc_pass}')"; then
+    return 0
+  fi
+  mysql_root_sql "$rootpw" "SET PASSWORD FOR '${esc_user}'@'localhost' = '${esc_pass}'"
+}
+
+provision_cdr_maintenance() {
+  local conf="${CONFIG_ROOT}/automasapi.conf"
+  [[ -f "$conf" ]] || die "Missing ${conf}"
+  if [[ "${AUTOMASAPI_SKIP_CDR_MAINT:-0}" == "1" ]]; then
+    log "Skipping CDR maintenance provisioning (AUTOMASAPI_SKIP_CDR_MAINT=1)"
+    return 0
+  fi
+
+  log "Provisioning dedicated CDR maintenance account and approval secret"
+  ensure_missing_config_keys
+
+  local maint_user maint_pass approval_token repair_flag cdr_db rootpw
+  local generated_pass=0 generated_token=0 first_provision=0 user_exists=0 exists_rc=0
+  maint_user="$(read_config_value automasapi_cdr_maint_db_user)"
+  maint_pass="$(read_config_value automasapi_cdr_maint_db_pass)"
+  approval_token="$(read_config_value automasapi_cdr_repair_approval_token)"
+  repair_flag="$(read_config_value automasapi_cdr_repair)"
+  cdr_db="$(read_config_value automasapi_cdr_db_name)"
+  [[ -n "$cdr_db" ]] || cdr_db="asteriskcdrdb"
+
+  if is_placeholder_value "$maint_user"; then
+    maint_user="automasapi_maint"
+    set_config_key_if_placeholder "automasapi_cdr_maint_db_user" "$maint_user"
+  fi
+  if [[ ! "$maint_user" =~ ^[A-Za-z0-9_]+$ ]]; then
+    die "Invalid automasapi_cdr_maint_db_user"
+  fi
+  if [[ ! "$cdr_db" =~ ^[A-Za-z0-9_]+$ ]]; then
+    die "Invalid automasapi_cdr_db_name"
+  fi
+  if [[ "$maint_pass" == *$'\n'* || "$approval_token" == *$'\n'* ]]; then
+    die "CDR maintenance secrets must be single-line values"
+  fi
+
+  if is_placeholder_value "$maint_pass"; then
+    maint_pass="$(generate_secret)"
+    generated_pass=1
+    first_provision=1
+  fi
+  if is_placeholder_value "$approval_token"; then
+    approval_token="$(generate_secret)"
+    generated_token=1
+    first_provision=1
+  fi
+
+  rootpw="$(awk -F= '/^mysqlrootpwd=/{sub(/^[^=]*=/, "", $0); print $0}' /etc/issabel.conf | tail -n1 | tr -d '\r')"
+  if [[ -z "$rootpw" ]]; then
+    log "ERROR: mysqlrootpwd missing; CDR maintenance account was not provisioned"
+    return 0
+  fi
+
+  local esc_user esc_pass esc_db
+  esc_user="$(sql_escape "$maint_user")"
+  esc_pass="$(sql_escape "$maint_pass")"
+  esc_db="$(sql_escape "$cdr_db")"
+
+  if ! mysql_root_query "$rootpw" "SELECT 1" >/dev/null; then
+    log "ERROR: unable to authenticate to MariaDB as root; CDR maintenance account was not provisioned"
+    return 0
+  fi
+
+  if mysql_user_exists "$rootpw" "$maint_user"; then
+    user_exists=1
+  else
+    exists_rc=$?
+    if [[ "$exists_rc" -eq 2 ]]; then
+      log "ERROR: unable to inspect the CDR maintenance account; existing credentials were preserved"
+      return 0
+    fi
+  fi
+
+  if [[ "$user_exists" -eq 0 ]]; then
+    if ! mysql_root_sql "$rootpw" "CREATE USER '${esc_user}'@'localhost' IDENTIFIED BY '${esc_pass}'"; then
+      log "ERROR: unable to create the CDR maintenance account"
+      return 0
+    fi
+  elif [[ "$generated_pass" -eq 1 ]]; then
+    # Config had no usable password. Align the local account to a newly generated secret.
+    if ! set_mysql_password "$rootpw" "$maint_user" "$maint_pass"; then
+      log "ERROR: unable to set the CDR maintenance account password"
+      return 0
+    fi
+  fi
+
+  if ! mysql_root_sql "$rootpw" "GRANT SELECT, ALTER ON \`${esc_db}\`.cdr TO '${esc_user}'@'localhost'"; then
+    log "ERROR: unable to grant table-level CDR maintenance permissions"
+    return 0
+  fi
+  if ! mysql_root_sql "$rootpw" "GRANT SELECT ON information_schema.* TO '${esc_user}'@'localhost'"; then
+    log "WARNING: information_schema SELECT grant was not applied; CDR table inspection still uses SHOW commands"
+  fi
+  mysql_root_sql "$rootpw" "FLUSH PRIVILEGES" >/dev/null || true
+
+  if ! mysql_with_defaults "$maint_user" "$maint_pass" --batch --skip-column-names -e "SELECT 1" "$cdr_db" >/dev/null; then
+    log "ERROR: CDR maintenance account login failed; existing password was preserved"
+    return 0
+  fi
+
+  if [[ "$generated_pass" -eq 1 ]]; then
+    set_config_key_if_placeholder "automasapi_cdr_maint_db_pass" "$maint_pass"
+  fi
+  if [[ "$generated_token" -eq 1 ]]; then
+    set_config_key_if_placeholder "automasapi_cdr_repair_approval_token" "$approval_token"
+  fi
+
+  # First-time provisioning makes repair available to authenticated admins.
+  # An operator-set disabled flag is preserved when credentials were already present.
+  # ALTER still requires explicit client confirmation; the server secret is not approval.
+  if [[ "$first_provision" -eq 1 ]]; then
+    if [[ -z "$repair_flag" || "$repair_flag" == "disabled" ]]; then
+      awk -v v="enabled" '
+        BEGIN { done=0 }
+        $0 ~ "^[[:space:]]*automasapi_cdr_repair=" {
+          if (!done) { print "automasapi_cdr_repair=" v; done=1; next }
+        }
+        { print }
+        END { if (!done) print "automasapi_cdr_repair=" v }
+      ' "$conf" >"${conf}.tmp"
+      mv "${conf}.tmp" "$conf"
+      log "Enabled CDR repair after first-time maintenance provisioning"
+    fi
+  elif [[ "$repair_flag" == "disabled" ]]; then
+    log "Preserving automasapi_cdr_repair=disabled"
+  fi
+
+  chown root:"$(detect_web_group "$(detect_web_user)")" "$conf"
+  chmod 0640 "$conf"
+  log "CDR maintenance account and grants are in place"
+}
+
 configure_database() {
   step_done database && return 0
   log "Database provisioning helper"
@@ -217,9 +480,6 @@ configure_database() {
 CREATE USER IF NOT EXISTS '${db_user:-automasapi}'@'localhost' IDENTIFIED BY '***';
 GRANT SELECT,INSERT,UPDATE,DELETE,CREATE,INDEX ON asterisk.* TO '${db_user:-automasapi}'@'localhost';
 GRANT SELECT,INSERT,UPDATE,DELETE,CREATE,INDEX ON asteriskcdrdb.* TO '${db_user:-automasapi}'@'localhost';
--- CDR repair maintenance account (ALTER only on cdr):
--- CREATE USER IF NOT EXISTS 'automasapi_maint'@'localhost' IDENTIFIED BY '***';
--- GRANT ALTER ON asteriskcdrdb.cdr TO 'automasapi_maint'@'localhost';
 FLUSH PRIVILEGES;
 EOF
   elif [[ "${AUTOMASAPI_APPLY_DB:-0}" == "1" ]]; then
@@ -318,6 +578,7 @@ Before serving production traffic:
      - Set automasapi_jwt_secret (Base64, >=32 random bytes)
      - Set automasapi_allowed_ips to trusted backends
      - AMI uses existing Issabel admin + amiadminpwd (no new AMI user)
+     - CDR maintenance credentials and the repair approval secret are provisioned by the installer
   2) Ensure the JWT secret is unique and not a placeholder
   3) Approve activation:
        touch ${APPROVAL_FILE}
@@ -377,8 +638,9 @@ Existing installations: use bash update.sh (preserves config).
 Management: automasapi-ctl version|status|health|update|rollback
 
 Environment:
-  AUTOMASAPI_SKIP_DB=1      Skip DB messaging/provisioning
-  AUTOMASAPI_APPLY_DB=1     Apply DB grants using issabel mysqlrootpwd
+  AUTOMASAPI_SKIP_DB=1            Skip API DB messaging/provisioning
+  AUTOMASAPI_APPLY_DB=1           Apply API DB grants using issabel mysqlrootpwd
+  AUTOMASAPI_SKIP_CDR_MAINT=1     Skip CDR maintenance account provisioning
 EOF
 }
 
@@ -398,8 +660,11 @@ main() {
   create_dirs
   backup_legacy_and_existing
   deploy_files
+  ensure_missing_config_keys
   apply_permissions
   configure_database
+  provision_cdr_maintenance
+  apply_permissions
   install_apache_conf
   disable_legacy_http
   validate_replacement

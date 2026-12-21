@@ -83,6 +83,7 @@ mkdir -p "$STAGE/$NAME" "$OUT_DIR"
 # Production allowlist — never copy whole repo
 PRODUCTION_ROOT_FILES=(
   VERSION
+  CHANGELOG.md
   manifest.json
   README.md
   install.sh
@@ -218,12 +219,14 @@ Platform:    Issabel 5 / Rocky Linux 8 / Apache / Asterisk / MariaDB
 
 Contents:
   - Application sources (manifest-based install map)
+  - CHANGELOG.md
   - install.sh (fresh install)
   - update.sh (existing installation update)
   - rollback.sh
   - verify-release.sh
   - bin/automasapi-ctl
   - Essential docs (INSTALL, COMPATIBILITY, CDR_REPAIR, DISTRIBUTION, RELEASE)
+  - CDR contract v4 retrieval, authenticated schema repair, and maintenance provisioning
 
 Excluded (never ship):
   - Live automasapi.conf / .env / credentials

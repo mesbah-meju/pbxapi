@@ -40,6 +40,7 @@ Edit `/etc/automasapi/automasapi.conf`:
 2. Set `automasapi_jwt_secret` (Base64 of ≥32 random bytes).
 3. Set `automasapi_allowed_ips` to trusted backends.
 4. Optionally set dedicated `automasapi_auth_user` / `automasapi_auth_hash`.
+5. CDR maintenance credentials and the unique approval secret are provisioned automatically. Repair still requires an authenticated administrator and explicit confirmation (`confirm=apply-cdr-schema-repair` or the Automas JSON approval fields). See `docs/CDR_REPAIR.md`.
 
 AMI authentication and AMI operations use the existing Issabel AMI admin account from `/etc/issabel.conf` (`admin` + `amiadminpwd`). The installer does not create AMI users, set AMI passwords, or change AMI permissions.
 
@@ -70,7 +71,7 @@ sudo bash update.sh
 # or: sudo automasapi-ctl update --package /path/to/automasapi-vVERSION
 ```
 
-Preserves `/etc/automasapi/automasapi.conf` (credentials, JWT, trusted IPs, CDR repair), Issabel AMI credentials, database grants, and PBX data. Backs up the previous tree and re-applies the legacy HTTP deny if a package manager restores `/var/www/html/pbxapi`.
+Preserves `/etc/automasapi/automasapi.conf` (credentials, JWT, trusted IPs, CDR repair), Issabel AMI credentials, API database grants, and PBX data. Missing CDR keys are appended only when absent. The dedicated CDR maintenance account, table-level grants, and approval secret are provisioned when missing; existing secrets are never overwritten. Backs up the previous tree and re-applies the legacy HTTP deny if a package manager restores `/var/www/html/pbxapi`.
 
 `upgrade.sh` remains as a compatibility wrapper that calls `update.sh`.
 

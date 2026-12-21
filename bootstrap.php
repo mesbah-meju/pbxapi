@@ -72,7 +72,19 @@ $f3->set('DB', new DB\SQL(
 ));
 
 $cdrOptions = $options;
-$cdrOptions[\PDO::ATTR_TIMEOUT] = 5;
+// CDR reads, bounds, aggregation and repair inspection use a dedicated timeout.
+// Unrelated API database connections keep the default timeout.
+$cdrTimeout = 60;
+if ($f3->exists('CDR_DB_TIMEOUT')) {
+    $cdrTimeout = intval($f3->get('CDR_DB_TIMEOUT'));
+}
+if ($cdrTimeout < 5) {
+    $cdrTimeout = 5;
+}
+if ($cdrTimeout > 120) {
+    $cdrTimeout = 120;
+}
+$cdrOptions[\PDO::ATTR_TIMEOUT] = $cdrTimeout;
 $cdrOptions[\PDO::ATTR_EMULATE_PREPARES] = false;
 $f3->set('CDR_DB_FACTORY', function () use ($dbHost, $dbPort, $cdrDbName, $dbUser, $dbPass, $cdrOptions) {
     return new \PDO(
@@ -106,8 +118,9 @@ $f3->route('POST /authenticate/renewtoken', 'authenticate->renew');
 
 $f3->route('GET /cdr/records', 'cdr->records');
 $f3->route('GET /cdr/latest', 'cdr->latest');
+$f3->route('GET /cdr/bounds', 'cdr->bounds');
 $f3->route('GET /cdr/schema', 'cdr->schema');
-// Authenticated admin-only CDR repair (JSON). Not invoked by ordinary CDR reads.
+// Authenticated admin-only CDR repair. Not invoked by ordinary CDR reads.
 $f3->route('GET /cdr/db-repair/status', 'cdrrepair->status');
 $f3->route('POST /cdr/db-repair', 'cdrrepair->repair');
 $f3->map('/cdr', 'cdr');

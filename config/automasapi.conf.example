@@ -18,11 +18,18 @@ automasapi_db_host=localhost
 automasapi_db_port=3306
 automasapi_db_name=asterisk
 automasapi_cdr_db_name=asteriskcdrdb
+# CDR connection timeout in seconds (reads, bounds, aggregation, repair inspection).
+# Unrelated API database connections keep the default timeout.
+automasapi_cdr_db_timeout=60
 
 # CDR schema repair (admin JWT only). Normal API DB user must NOT have ALTER.
-# Create a dedicated maintenance user, for example:
-#   GRANT ALTER ON asteriskcdrdb.cdr TO 'automasapi_maint'@'localhost' IDENTIFIED BY '...';
-#   GRANT SELECT ON information_schema.* TO 'automasapi_maint'@'localhost';
+# install.sh / update.sh provision the dedicated maintenance account, table-level
+# grants, and a unique approval secret, then enable repair after first-time setup.
+# Existing credentials and an operator-set disabled flag are preserved on later updates.
+# A configured server secret is not client approval. Go CDR posts
+# confirm=apply-cdr-schema-repair; Automas JSON clients may still send
+# confirm_backup_completed, confirm_maintenance_window and approval_token.
+automasapi_cdr_repair=disabled
 automasapi_cdr_maint_db_user=automasapi_maint
 automasapi_cdr_maint_db_pass=CHANGE_ME_CDR_MAINT_PASSWORD
 automasapi_cdr_repair_approval_token=CHANGE_ME_REPAIR_APPROVAL_TOKEN

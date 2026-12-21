@@ -30,9 +30,9 @@ Secure PBX integration gateway by **Automas Technologies**.
 Deploy Automas API from a verified GitHub release package on Issabel 5 / Rocky Linux 8:
 
 ```bash
-bash verify-release.sh automasapi-v1.0.0-rc.1.tar.gz
-tar -xzf automasapi-v1.0.0-rc.1.tar.gz
-cd automasapi-v1.0.0-rc.1
+bash verify-release.sh automasapi-v1.0.0-rc.2.tar.gz
+tar -xzf automasapi-v1.0.0-rc.2.tar.gz
+cd automasapi-v1.0.0-rc.2
 sudo bash install.sh          # fresh install
 sudo bash update.sh           # existing installation
 sudo automasapi-ctl health
@@ -45,8 +45,9 @@ sudo automasapi-ctl health
 See `docs/DISTRIBUTION.md` for GitHub release setup, private asset download (including PuTTY), and verification.  
 See `docs/INSTALL.md` for activation, database grants, update, uninstall, and rollback.  
 See `docs/COMPATIBILITY.md` for ERP / e-commerce client compatibility notes.  
-See `docs/CDR_REPAIR.md` for authenticated CDR schema repair.  
-See `docs/RELEASE.md` for maintainer release packaging.
+See `docs/CDR_REPAIR.md` for CDR retrieval (`/cdr/records`, `/cdr/latest`, `/cdr/bounds`, `/cdr/schema`) and authenticated schema repair.  
+See `docs/RELEASE.md` for maintainer release packaging.  
+See `CHANGELOG.md` for release notes.
 
 ***
 

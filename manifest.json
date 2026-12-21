@@ -3,6 +3,9 @@
   "vendor": "Automas Technologies",
   "package_name": "automasapi",
   "version_file": "VERSION",
+  "release": "1.0.0-rc.2",
+  "release_channel": "staging",
+  "changelog_file": "CHANGELOG.md",
   "public_base_url_path": "/automasapi",
   "checksum_file": "checksums.sha256",
   "checksum_algorithm": "sha256",
@@ -88,6 +91,7 @@
   ],
   "package_files": [
     "VERSION",
+    "CHANGELOG.md",
     "manifest.json",
     "README.md",
     "install.sh",
@@ -131,6 +135,7 @@
     "POST /authenticate/renewtoken",
     "GET /cdr/records",
     "GET /cdr/latest",
+    "GET /cdr/bounds",
     "GET /cdr/schema",
     "GET /cdr/db-repair/status",
     "POST /cdr/db-repair",
@@ -165,11 +170,11 @@
       "SELECT, INSERT, UPDATE, DELETE, CREATE, INDEX ON asteriskcdrdb.*"
     ],
     "maintenance_grants": [
-      "ALTER ON asteriskcdrdb.cdr",
+      "SELECT, ALTER ON asteriskcdrdb.cdr",
       "SELECT ON information_schema.*"
     ],
     "forbidden_roles": ["root", "mysql.sys"],
-    "notes": "Normal API DB account must not receive ALTER. CDR repair uses automasapi_cdr_maint_db_* only."
+    "notes": "Normal API DB account must not receive ALTER. install.sh and update.sh provision automasapi_cdr_maint_db_* plus a unique approval secret. Maintenance SELECT is required to inspect and verify primary-key and aggregation-index repair. Repair POST still requires admin JWT and explicit client confirmation."
   },
   "legacy_migration": {
     "detect_path": "/var/www/html/pbxapi",

@@ -97,6 +97,13 @@ jobs:
             echo
             echo "Automas Technologies — package for Issabel 5."
             echo
+            if [[ -f CHANGELOG.md ]]; then
+              echo "### Changelog"
+              echo
+              awk 'BEGIN{p=0} /^## /{if(p){exit} p=1} p{print}' CHANGELOG.md
+              echo
+            fi
+            echo
             if [[ -f "dist/automasapi-v${VER}-RELEASE_INFO.txt" ]]; then
               echo '```'
               cat "dist/automasapi-v${VER}-RELEASE_INFO.txt"

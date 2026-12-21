@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Automas API update — preserves configuration, credentials, AMI, IP allowlists,
-# CDR repair settings, and database permissions. Redeploys application code only.
+# CDR repair settings, and API database permissions. Redeploys application code
+# and provisions the dedicated CDR maintenance account when secrets are missing.
 set -euo pipefail
 
 PKG_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -25,7 +26,8 @@ log() { mkdir -p "$(dirname "$LOG_FILE")"; echo "[$(date -Is)] $*" | tee -a "$LO
 preserve_note() {
   log "Preserving ${CONFIG_ROOT}/automasapi.conf (credentials, JWT, IP allowlist, CDR repair)"
   log "Preserving Issabel AMI credentials from /etc/issabel.conf"
-  log "Not modifying database grants or AMI permissions"
+  log "Preserving existing API database grants and AMI permissions"
+  log "Ensuring the dedicated CDR maintenance account, grants and approval secret"
 }
 
 stamp="$(date +%Y%m%d%H%M%S)"
@@ -43,11 +45,13 @@ ln -sfn "$dest" "${STATE_DIR}/last_backup_link" 2>/dev/null || true
 
 # Preserve config; redeploy code/public via installer steps without clobbering conf.
 # install.sh deploy_files only creates automasapi.conf when absent.
+# Missing CDR keys are appended later; existing values are never overwritten.
 rm -f "${STATE_DIR}/steps/deploy" "${STATE_DIR}/steps/perms" \
       "${STATE_DIR}/steps/validate" "${STATE_DIR}/steps/apache" \
       "${STATE_DIR}/steps/legacy_http"
 
-# Skip DB provisioning chatter on updates unless explicitly requested.
+# Skip API DB grant chatter on updates unless explicitly requested.
+# CDR maintenance provisioning still runs and preserves existing secrets.
 export AUTOMASAPI_SKIP_DB="${AUTOMASAPI_SKIP_DB:-1}"
 
 log "Running install.sh for update deploy (config preserved)"

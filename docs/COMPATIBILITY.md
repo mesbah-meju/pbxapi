@@ -7,6 +7,8 @@
 - Legacy renew: `GET /automasapi/authenticate/renewtoken?refresh_token=…&access_token=…`
 - Preferred renew: `POST /automasapi/authenticate/renewtoken` with JSON body
 - Endpoint names, HTTP methods, and JSON payload shapes for trunks, routes, CoS, ring groups, queues, inbound routes, extensions, CDR, manager (click-to-call), and Apply Config
+- Existing `/cdr/records` clients that omit `aggregate` and `collapse` still receive raw keyset pages; new fields such as `scanned_count` are additive
+- Go CDR clients may use `/cdr/schema`, `/cdr/latest`, `/cdr/bounds`, `aggregate=logical_sessions`, and `POST /cdr/db-repair` with `confirm=apply-cdr-schema-repair` after installer provisioning. The Go client does not send the server approval secret; that secret is not treated as client approval
 - SIP/trunk secrets returned to authenticated clients by default (no `include_secrets=1` required)
 
 ## Optional additions (non-breaking)

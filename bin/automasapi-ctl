@@ -97,6 +97,18 @@ cmd_health() {
     else
       echo "PASS  config placeholders cleared"
     fi
+    if grep -Eq '^automasapi_cdr_maint_db_pass=.+' "${CONFIG_ROOT}/automasapi.conf" \
+        && ! grep -Eq '^automasapi_cdr_maint_db_pass=CHANGE_ME' "${CONFIG_ROOT}/automasapi.conf"; then
+      echo "PASS  CDR maintenance password present"
+    else
+      echo "WARN  CDR maintenance password missing (run install.sh or update.sh)"
+    fi
+    if grep -Eq '^automasapi_cdr_repair_approval_token=.+' "${CONFIG_ROOT}/automasapi.conf" \
+        && ! grep -Eq '^automasapi_cdr_repair_approval_token=CHANGE_ME' "${CONFIG_ROOT}/automasapi.conf"; then
+      echo "PASS  CDR repair approval secret present"
+    else
+      echo "WARN  CDR repair approval secret missing (run install.sh or update.sh)"
+    fi
     if grep -Eq '^automasapi_allowed_ips=.+' "${CONFIG_ROOT}/automasapi.conf"; then
       echo "PASS  trusted IP allowlist configured"
     else
