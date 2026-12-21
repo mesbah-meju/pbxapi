@@ -93,6 +93,7 @@
   ],
   "package_files": [
     "VERSION",
+    "BUILD",
     "CHANGELOG.md",
     "manifest.json",
     "README.md",

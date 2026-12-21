@@ -10,11 +10,13 @@ VERSION_FILE="${ROOT}/VERSION"
 OUT_DIR="${ROOT}/dist"
 
 VERSION_OVERRIDE=""
+BUILD_OVERRIDE=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --version) VERSION_OVERRIDE="${2:-}"; shift 2 ;;
+    --build) BUILD_OVERRIDE="${2:-}"; shift 2 ;;
     -h|--help)
-      echo "Usage: bash scripts/build-release.sh [--version VERSION]"
+      echo "Usage: bash scripts/build-release.sh [--version VERSION] [--build BUILD]"
       exit 0
       ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
@@ -28,9 +30,18 @@ else
 fi
 [[ -n "$VERSION" ]] || { echo "ERROR: empty VERSION" >&2; exit 1; }
 
+if [[ -n "$BUILD_OVERRIDE" ]]; then
+  BUILD="$BUILD_OVERRIDE"
+elif [[ -f "${ROOT}/BUILD" ]]; then
+  BUILD="$(tr -d '[:space:]' <"${ROOT}/BUILD")"
+else
+  BUILD="1"
+fi
+[[ "$BUILD" =~ ^[0-9]+$ ]] || { echo "ERROR: invalid BUILD" >&2; exit 1; }
+
 ARCHIVE_VER="$VERSION"
 [[ "$ARCHIVE_VER" == v* ]] || ARCHIVE_VER="v${ARCHIVE_VER}"
-NAME="automasapi-${ARCHIVE_VER}"
+NAME="automasapi-${ARCHIVE_VER}-build.${BUILD}"
 STAGE="${OUT_DIR}/.stage-${NAME}"
 ARCHIVE="${OUT_DIR}/${NAME}.tar.gz"
 CHECKSUM="${OUT_DIR}/${NAME}.tar.gz.sha256"
@@ -83,6 +94,7 @@ mkdir -p "$STAGE/$NAME" "$OUT_DIR"
 # Production allowlist — never copy whole repo
 PRODUCTION_ROOT_FILES=(
   VERSION
+  BUILD
   CHANGELOG.md
   manifest.json
   README.md
@@ -270,8 +282,9 @@ if [[ -f "${ROOT}/keys/automasapi-release-public.asc" ]]; then
   cp -a "${ROOT}/keys/automasapi-release-public.asc" "${STAGE}/${NAME}/keys/automasapi-release-public.asc"
 fi
 
-# Enforce VERSION inside archive
+# Enforce VERSION and BUILD inside archive
 printf '%s\n' "$VERSION" >"${STAGE}/${NAME}/VERSION"
+printf '%s\n' "$BUILD" >"${STAGE}/${NAME}/BUILD"
 
 # Strip denied / secret patterns from stage
 while IFS= read -r -d '' f; do
@@ -317,6 +330,7 @@ Automas API release
 Product:     Automas API
 Vendor:      Automas Technologies
 Version:     ${VERSION}
+Build:       ${BUILD}
 Archive:     ${NAME}.tar.gz
 Built_at:    $(date -u +%Y-%m-%dT%H:%M:%SZ)
 Host:        $(hostname 2>/dev/null || echo unknown)
@@ -344,7 +358,7 @@ Excluded (never ship):
 EOF
 
 cat >"${STAGE}/${NAME}/INSTALL.txt" <<EOF
-Automas API ${VERSION} — installation
+Automas API ${VERSION} build ${BUILD} — installation
 =====================================
 
 1) Transfer this archive (and .sha256 / .asc) to the PBX. Git is not required on the host.

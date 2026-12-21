@@ -26,21 +26,35 @@ jobs:
         id: ver
         run: |
           TAG="${GITHUB_REF_NAME}"
-          VER="${TAG#v}"
+          APP_VER="$(tr -d '[:space:]' < VERSION)"
+          BUILD="$(tr -d '[:space:]' < BUILD)"
+          if [[ "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)-build\.([0-9]+)$ ]]; then
+            TAG_VER="${BASH_REMATCH[1]}"
+            TAG_BUILD="${BASH_REMATCH[2]}"
+            [[ "$TAG_VER" == "$APP_VER" ]] || { echo "Tag version ${TAG_VER} does not match VERSION ${APP_VER}" >&2; exit 1; }
+            [[ "$TAG_BUILD" == "$BUILD" ]] || { echo "Tag build ${TAG_BUILD} does not match BUILD ${BUILD}" >&2; exit 1; }
+          elif [[ "$TAG" == "v${APP_VER}" ]]; then
+            echo "Refusing to replace the already published ${TAG} archive" >&2
+            exit 1
+          else
+            echo "Unsupported release tag: ${TAG}" >&2
+            exit 1
+          fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "version=${VER}" >> "$GITHUB_OUTPUT"
-          printf '%s\n' "$VER" > VERSION
+          echo "version=${APP_VER}" >> "$GITHUB_OUTPUT"
+          echo "build=${BUILD}" >> "$GITHUB_OUTPUT"
+          echo "archive=automasapi-v${APP_VER}-build.${BUILD}" >> "$GITHUB_OUTPUT"
 
       - name: Validate manifest
         run: bash scripts/validate-manifest.sh
 
       - name: Build release archive
-        run: bash scripts/build-release.sh --version "${{ steps.ver.outputs.version }}"
+        run: bash scripts/build-release.sh --version "${{ steps.ver.outputs.version }}" --build "${{ steps.ver.outputs.build }}"
 
       - name: Confirm packaged manifest files
         run: |
           set -euo pipefail
-          ARCHIVE="dist/automasapi-v${{ steps.ver.outputs.version }}.tar.gz"
+          ARCHIVE="dist/${{ steps.ver.outputs.archive }}.tar.gz"
           tar -tzf "$ARCHIVE" > dist/archive-list.txt
           grep -F 'config/fail2ban/filter.d/automasapi.conf' dist/archive-list.txt >/dev/null
           grep -F 'checksums.sha256' dist/archive-list.txt >/dev/null
@@ -82,18 +96,18 @@ jobs:
 
       - name: Sign release
         if: steps.gpg.outputs.enabled == 'true'
-        run: bash scripts/sign-release.sh "dist/automasapi-v${{ steps.ver.outputs.version }}.tar.gz"
+        run: bash scripts/sign-release.sh "dist/${{ steps.ver.outputs.archive }}.tar.gz"
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: automasapi-v${{ steps.ver.outputs.version }}
+          name: ${{ steps.ver.outputs.archive }}
           path: |
-            dist/automasapi-v${{ steps.ver.outputs.version }}.tar.gz
-            dist/automasapi-v${{ steps.ver.outputs.version }}.tar.gz.sha256
-            dist/automasapi-v${{ steps.ver.outputs.version }}.tar.gz.asc
-            dist/automasapi-v${{ steps.ver.outputs.version }}-INSTALL.txt
-            dist/automasapi-v${{ steps.ver.outputs.version }}-RELEASE_INFO.txt
+            dist/${{ steps.ver.outputs.archive }}.tar.gz
+            dist/${{ steps.ver.outputs.archive }}.tar.gz.sha256
+            dist/${{ steps.ver.outputs.archive }}.tar.gz.asc
+            dist/${{ steps.ver.outputs.archive }}-INSTALL.txt
+            dist/${{ steps.ver.outputs.archive }}-RELEASE_INFO.txt
           if-no-files-found: warn
 
       - name: Create GitHub Release
@@ -103,11 +117,15 @@ jobs:
           set -euo pipefail
           TAG="${{ steps.ver.outputs.tag }}"
           VER="${{ steps.ver.outputs.version }}"
+          BUILD="${{ steps.ver.outputs.build }}"
+          ARCHIVE="${{ steps.ver.outputs.archive }}"
           NOTES="$(mktemp)"
           {
-            echo "## Automas API ${VER}"
+            echo "## Automas API ${VER} build ${BUILD}"
             echo
             echo "Automas Technologies — package for Issabel 5."
+            echo
+            echo "Application version remains ${VER}. This corrected build does not replace the original v${VER} archive."
             echo
             if [[ -f CHANGELOG.md ]]; then
               echo "### Changelog"
@@ -116,23 +134,23 @@ jobs:
               echo
             fi
             echo
-            if [[ -f "dist/automasapi-v${VER}-RELEASE_INFO.txt" ]]; then
+            if [[ -f "dist/${ARCHIVE}-RELEASE_INFO.txt" ]]; then
               echo '```'
-              cat "dist/automasapi-v${VER}-RELEASE_INFO.txt"
+              cat "dist/${ARCHIVE}-RELEASE_INFO.txt"
               echo '```'
             fi
             echo
             echo "### Verify"
             echo
             echo '```bash'
-            echo "bash verify-release.sh automasapi-v${VER}.tar.gz"
+            echo "bash verify-release.sh ${ARCHIVE}.tar.gz"
             echo '```'
             echo
             echo "### Install"
             echo
             echo '```bash'
-            echo "tar -xzf automasapi-v${VER}.tar.gz"
-            echo "cd automasapi-v${VER}"
+            echo "tar -xzf ${ARCHIVE}.tar.gz"
+            echo "cd ${ARCHIVE}"
             echo "sudo bash install.sh"
             echo "sudo automasapi-ctl health"
             echo '```'
@@ -145,18 +163,13 @@ jobs:
           } >"$NOTES"
 
           ASSETS=(
-            "dist/automasapi-v${VER}.tar.gz"
-            "dist/automasapi-v${VER}.tar.gz.sha256"
-            "dist/automasapi-v${VER}-INSTALL.txt"
-            "dist/automasapi-v${VER}-RELEASE_INFO.txt"
+            "dist/${ARCHIVE}.tar.gz"
+            "dist/${ARCHIVE}.tar.gz.sha256"
+            "dist/${ARCHIVE}-INSTALL.txt"
+            "dist/${ARCHIVE}-RELEASE_INFO.txt"
           )
-          [[ -f "dist/automasapi-v${VER}.tar.gz.asc" ]] && ASSETS+=("dist/automasapi-v${VER}.tar.gz.asc")
+          [[ -f "dist/${ARCHIVE}.tar.gz.asc" ]] && ASSETS+=("dist/${ARCHIVE}.tar.gz.asc")
 
-          RELEASE_FLAGS=(--title "Automas API ${VER}" --notes-file "$NOTES" --verify-tag)
-          if [[ "$VER" == *-* ]]; then
-            RELEASE_FLAGS+=(--prerelease)
-          else
-            RELEASE_FLAGS+=(--latest)
-          fi
+          RELEASE_FLAGS=(--title "Automas API ${VER} build ${BUILD}" --notes-file "$NOTES" --verify-tag --latest)
 
           gh release create "$TAG" "${ASSETS[@]}" "${RELEASE_FLAGS[@]}"

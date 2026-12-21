@@ -60,13 +60,14 @@ copy_tree() {
 
 create_dirs() {
   mkdir -p "$APP_ROOT" "$PUBLIC_ROOT" "$CONFIG_ROOT" "$RUNTIME_ROOT/ratelimit" \
-           "$LOG_ROOT" "$BACKUP_ROOT" "$STATE_DIR" "$SHARE_ROOT"
+           "$LOG_ROOT" "$BACKUP_ROOT" "$STATE_DIR" "$SHARE_ROOT" \
+           "$QUARANTINE_ROOT" "$NATIVE_THEME_STORE"
   chown root:"$WEB_GROUP" "$APP_ROOT" "$PUBLIC_ROOT" "$CONFIG_ROOT"
   chown "$WEB_USER:$WEB_GROUP" "$RUNTIME_ROOT" "$RUNTIME_ROOT/ratelimit" "$LOG_ROOT"
-  chown root:root "$BACKUP_ROOT" "$STATE_DIR"
+  chown root:root "$BACKUP_ROOT" "$STATE_DIR" "$QUARANTINE_ROOT" "${RUNTIME_ROOT}/themes" "$NATIVE_THEME_STORE"
   chmod 0755 "$APP_ROOT" "$PUBLIC_ROOT"
   chmod 0750 "$CONFIG_ROOT" "$RUNTIME_ROOT" "$LOG_ROOT"
-  chmod 0700 "$BACKUP_ROOT" "$STATE_DIR"
+  chmod 0700 "$BACKUP_ROOT" "$STATE_DIR" "$QUARANTINE_ROOT" "${RUNTIME_ROOT}/themes" "$NATIVE_THEME_STORE"
 }
 
 backup_current() {
@@ -285,6 +286,7 @@ main() {
     install_files_ready || die "Activation resume requires a completed deployment. Re-run install.sh to resume the install."
     deploy_management_files
     activate
+    quarantine_malicious_atob
     apply_optional_theme
     cleanup_after_success
     exit 0
@@ -307,6 +309,7 @@ main() {
     migrate_apache_api_restrictions "${MIGRATE_APACHE_IPS:-0}"
     apply_install_security_preferences
     activate
+    quarantine_malicious_atob
     apply_optional_theme
     cleanup_after_success
     exit 0
@@ -327,6 +330,7 @@ main() {
   mark_step perms
   apply_install_security_preferences
   activate
+  quarantine_malicious_atob
   apply_optional_theme
   cleanup_after_success
 }

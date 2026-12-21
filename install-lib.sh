@@ -12,6 +12,8 @@ CTL_PATH="${CTL_PATH:-/usr/local/sbin/automasapi-ctl}"
 LEGACY_API="/var/www/html/pbxapi"
 BACKUP_RETAIN="${BACKUP_RETAIN:-5}"
 ORIGINAL_LEGACY_BACKUP="${ORIGINAL_LEGACY_BACKUP:-${BACKUP_ROOT}/original-issabel-pbxapi}"
+QUARANTINE_ROOT="${QUARANTINE_ROOT:-${RUNTIME_ROOT}/quarantine}"
+NATIVE_THEME_STORE="${NATIVE_THEME_STORE:-${RUNTIME_ROOT}/themes/native}"
 
 if ! declare -F log >/dev/null 2>&1; then
   log() { echo "$*"; }
@@ -933,15 +935,68 @@ http_status() {
   echo "000"
 }
 
+http_fetch_body() {
+  local url="$1" body_file="$2"
+  if command -v curl >/dev/null 2>&1; then
+    curl -k -sS -o "$body_file" -w '%{http_code}' --max-time 10 \
+      -H 'Accept: application/json' "$url" 2>/dev/null || true
+    return 0
+  fi
+  if [[ -n "${PHP_BIN:-}" ]] || PHP_BIN="$(command -v php || true)"; then
+    "$PHP_BIN" -r '
+      $url = $argv[1];
+      $out = $argv[2];
+      $ctx = stream_context_create(array(
+        "http" => array(
+          "timeout" => 10,
+          "ignore_errors" => true,
+          "header" => "Accept: application/json\r\n"
+        ),
+        "ssl" => array("verify_peer" => false, "verify_peer_name" => false)
+      ));
+      $body = @file_get_contents($url, false, $ctx);
+      if ($body === false) { $body = ""; }
+      file_put_contents($out, $body);
+      $code = 0;
+      if (!empty($http_response_header[0]) && preg_match("/\\s(\\d{3})\\s/", $http_response_header[0], $m)) {
+        $code = $m[1];
+      }
+      echo $code;
+    ' "$url" "$body_file" 2>/dev/null || true
+    return 0
+  fi
+  echo "000"
+}
+
+api_php_route_ok() {
+  local url="$1" body_file="$2" code
+  : >"$body_file"
+  code="$(http_fetch_body "$url" "$body_file")"
+  case "$code" in
+    200|401|403) ;;
+    *) return 1 ;;
+  esac
+  grep -Eqi '<html|<!DOCTYPE html|assets/landing\.css' "$body_file" && return 1
+  grep -Eq '"status"[[:space:]]*:' "$body_file" || return 1
+  return 0
+}
+
 check_api_accessible() {
-  local path="${PUBLIC_URL_PATH}/"
-  local url code
-  for url in "http://127.0.0.1${path}" "https://127.0.0.1${path}"; do
-    code="$(http_status "$url")"
-    case "$code" in
-      200|301|302) return 0 ;;
-    esac
+  local path="${PUBLIC_URL_PATH}"
+  local url body_file
+  body_file="$(mktemp)"
+  for url in \
+    "http://127.0.0.1${path}/authenticate" \
+    "https://127.0.0.1${path}/authenticate" \
+    "http://127.0.0.1${path}/index.php" \
+    "https://127.0.0.1${path}/index.php"
+  do
+    if api_php_route_ok "$url" "$body_file"; then
+      rm -f "$body_file"
+      return 0
+    fi
   done
+  rm -f "$body_file"
   return 1
 }
 
@@ -2250,7 +2305,7 @@ theme_apply_modern_css() {
     mkdir -p "${dest}/images"
     cp -a "${src}/images/issabel_logo_mini.png" "${dest}/images/issabel_logo_mini.png"
   fi
-  if [[ ! -f "${dest}/images/issabel_logo_mini2.png" && -f "${src}/images/issabel_logo_mini2.png" ]]; then
+  if [[ -f "${src}/images/issabel_logo_mini2.png" ]]; then
     mkdir -p "${dest}/images"
     cp -a "${src}/images/issabel_logo_mini2.png" "${dest}/images/issabel_logo_mini2.png"
   fi
@@ -2402,7 +2457,7 @@ theme_structure_complete() {
   return 0
 }
 
-theme_detect_native_dir() {
+theme_detect_public_native_dir() {
   local themes_dir current previous theme candidate
   themes_dir="$(detect_issabel_themes_dir || true)"
   [[ -n "$themes_dir" ]] || return 1
@@ -2428,6 +2483,33 @@ theme_detect_native_dir() {
   return 1
 }
 
+theme_detect_archived_native_dir() {
+  local theme previous=""
+  [[ -d "$NATIVE_THEME_STORE" ]] || return 1
+  [[ -f "${STATE_DIR}/theme.native_source" ]] && previous="$(tr -d '[:space:]' <"${STATE_DIR}/theme.native_source")"
+  if [[ -n "$previous" ]] && theme_structure_complete "${NATIVE_THEME_STORE}/${previous}"; then
+    printf '%s\n' "${NATIVE_THEME_STORE}/${previous}"
+    return 0
+  fi
+  for theme in "$NATIVE_THEME_STORE"/*; do
+    if theme_structure_complete "$theme"; then
+      printf '%s\n' "$theme"
+      return 0
+    fi
+  done
+  return 1
+}
+
+theme_detect_native_dir() {
+  local src
+  src="$(theme_detect_public_native_dir || true)"
+  if [[ -n "$src" ]]; then
+    printf '%s\n' "$src"
+    return 0
+  fi
+  theme_detect_archived_native_dir
+}
+
 theme_clone_native() {
   local dest="$1" src tmp
   src="$(theme_detect_native_dir)" || return 1
@@ -2442,11 +2524,293 @@ theme_clone_native() {
   log "Created ${THEME_NAME} from native Issabel theme $(basename "$src")"
 }
 
+theme_branding_value() {
+  local key="$1" fallback="$2" value=""
+  if [[ -f "$THEME_CONF" ]]; then
+    value="$(awk -F= -v k="$key" '$1==k {print substr($0, index($0, "=") + 1)}' "$THEME_CONF" | tail -n1 | tr -d '\r')"
+  fi
+  printf '%s\n' "${value:-$fallback}"
+}
+
+theme_apply_native_branding() {
+  local dest="$1" php_bin tmp company product
+  [[ -d "$dest" ]] || return 0
+  php_bin="${PHP_BIN:-}"
+  [[ -n "$php_bin" ]] || php_bin="$(command -v php || true)"
+  [[ -n "$php_bin" ]] || return 0
+  company="$(theme_branding_value company_name "Automas Technologies")"
+  product="$(theme_branding_value product_name "Automas PBX")"
+  tmp="$(mktemp)"
+  cat >"$tmp" <<'PHP'
+<?php
+$dest = $argv[1];
+$company = $argv[2];
+$product = $argv[3];
+$companyHtml = htmlspecialchars($company, ENT_QUOTES, 'UTF-8');
+$productHtml = htmlspecialchars($product, ENT_QUOTES, 'UTF-8');
+$gpl = '<a href="http://www.issabel.org" style="text-decoration: none;" target="_blank">Issabel</a> {$ISSABEL_LICENSED} <a href="http://www.opensource.org/licenses/gpl-license.php" style="text-decoration: none;" target="_blank">GPL</a>. 2006 - {$currentyear}.';
+$favicon = '    <link rel="icon" href="{$WEBPATH}themes/{$THEMENAME}/favicon.ico" type="image/x-icon">' . "\n"
+    . '    <link rel="shortcut icon" href="{$WEBPATH}themes/{$THEMENAME}/favicon.ico">';
+
+function automas_write($path, $text) {
+    if (file_put_contents($path, $text) === false) {
+        fwrite(STDERR, "Unable to update $path\n");
+        exit(1);
+    }
+}
+
+function automas_ensure_favicon($html, $favicon) {
+    if (stripos($html, 'rel="icon"') !== false || stripos($html, "rel='icon'") !== false) {
+        return $html;
+    }
+    if (stripos($html, '</head>') !== false) {
+        return preg_replace('/<\/head>/i', $favicon . "\n</head>", $html, 1);
+    }
+    return $html;
+}
+
+function automas_visible_gpl($html) {
+    if (preg_match('/<footer\b[\s\S]*gpl-license\.php[\s\S]*<\/footer>/i', $html)) {
+        return true;
+    }
+    if (preg_match('/login-bottom-links[\s\S]*gpl-license\.php/i', $html)) {
+        return true;
+    }
+    return false;
+}
+
+function automas_ensure_gpl($html, $gpl, $companyHtml) {
+    if (automas_visible_gpl($html)) {
+        if (!preg_match('/' . preg_quote($companyHtml, '/') . '\s*·\s*<a href="http:\/\/www\.issabel\.org"/i', $html)) {
+            $html = preg_replace(
+                '/(<a href="http:\/\/www\.issabel\.org"[^>]*>Issabel<\/a>)/i',
+                $companyHtml . ' · $1',
+                $html,
+                1
+            );
+        }
+        return $html;
+    }
+    if (stripos($html, '</footer>') !== false) {
+        return preg_replace('/<\/footer>/i', '            ' . $companyHtml . ' · ' . $gpl . "\n        </footer>", $html, 1);
+    }
+    if (strpos($html, 'login-bottom-links') !== false) {
+        return preg_replace(
+            '/(<div class="login-bottom-links">)(.*?)(<\/div>)/is',
+            '$1' . "\n\t\t\t\t" . $companyHtml . ' · ' . $gpl . "\n\t\t\t$3",
+            $html,
+            1
+        );
+    }
+    return $html;
+}
+
+$login = $dest . '/_common/login.tpl';
+if (is_file($login)) {
+    $html = file_get_contents($login);
+    $html = preg_replace('#\s*<script[^>]+lottie\.min\.js[^>]*>\s*</script>#i', '', $html);
+    $html = preg_replace('/\$\(document\)\.ready\(function\(\)\s*\{\s*var anim;.*?anim\.setSpeed\([^)]*\);\s*\}\);/s', '', $html);
+    $logo = '<img src="{$WEBPATH}themes/{$THEMENAME}/images/issabel_logo_mini.png" alt="' . $companyHtml . '" />';
+    $replaced = preg_replace(
+        '/(?:<!--\s*img[^>]*issabel_logo_mini\.png[^>]*>\s*)?<div id=[\'"]animIssabel[\'"][^>]*>\s*<\/div>/i',
+        $logo,
+        $html,
+        1,
+        $count
+    );
+    if ($count > 0) {
+        $html = $replaced;
+    } elseif (strpos($html, 'images/issabel_logo_mini.png') === false && strpos($html, 'login-header') !== false) {
+        $html = preg_replace(
+            '/(<div class="login-content">)/',
+            '$1' . "\n\n\t\t\t" . $logo,
+            $html,
+            1
+        );
+    }
+    $html = preg_replace('/<title>.*?<\/title>/is', '<title>' . $companyHtml . ' - {$PAGE_NAME}</title>', $html, 1);
+    $html = preg_replace('/content="Issabel Admin"/i', 'content="' . $companyHtml . '"', $html);
+    $html = preg_replace('/alt="Issabel logo"/i', 'alt="' . $companyHtml . '"', $html);
+    $html = automas_ensure_favicon($html, $favicon);
+    $html = automas_ensure_gpl($html, $gpl, $companyHtml);
+    automas_write($login, $html);
+}
+
+$index = $dest . '/_common/index.tpl';
+if (is_file($index)) {
+    $html = file_get_contents($index);
+    $html = preg_replace('/<title>.*?<\/title>/is', '<title>' . $productHtml . ' | ' . $companyHtml . '</title>', $html, 1);
+    $html = automas_ensure_favicon($html, $favicon);
+    $html = automas_ensure_gpl($html, $gpl, $companyHtml);
+    automas_write($index, $html);
+}
+
+foreach (array('/_common/popup.tpl', '/_common/help.tpl') as $rel) {
+    $path = $dest . $rel;
+    if (!is_file($path)) {
+        continue;
+    }
+    $html = file_get_contents($path);
+    $html = preg_replace('/<title>.*?<\/title>/is', '<title>' . $companyHtml . '</title>', $html, 1);
+    $html = automas_ensure_favicon($html, $favicon);
+    automas_write($path, $html);
+}
+
+$menu = $dest . '/_common/_menu.tpl';
+if (is_file($menu)) {
+    $html = file_get_contents($menu);
+    $html = preg_replace(
+        '/(<img src="\{\$WEBPATH\}themes\/\{\$THEMENAME\}\/images\/issabel_logo_mini2\.png"[^>]*alt=")[^"]*(")/i',
+        '$1' . $companyHtml . '$2',
+        $html
+    );
+    if (strpos($html, 'images/issabel_logo_mini2.png') === false && strpos($html, 'class="logo"') !== false) {
+        $html = preg_replace(
+            '/(<div class="logo">\s*<a href="index\.php">)/',
+            '$1' . "\n                " . '<img src="{$WEBPATH}themes/{$THEMENAME}/images/issabel_logo_mini2.png" width="120" alt="' . $companyHtml . '" />',
+            $html,
+            1
+        );
+    }
+    automas_write($menu, $html);
+}
+PHP
+  "$php_bin" "$tmp" "$dest" "$company" "$product"
+  rm -f "$tmp"
+}
+
+theme_archive_native() {
+  local src name dest
+  mkdir -p "$NATIVE_THEME_STORE"
+  chmod 0700 "$NATIVE_THEME_STORE" 2>/dev/null || true
+  chown root:root "$NATIVE_THEME_STORE" 2>/dev/null || true
+  src="$(theme_detect_public_native_dir || true)"
+  if [[ -z "$src" ]]; then
+    src="$(theme_detect_archived_native_dir || true)"
+    if [[ -n "$src" ]] && theme_structure_complete "$src"; then
+      printf '%s\n' "$(basename "$src")" >"${STATE_DIR}/theme.native_source"
+      return 0
+    fi
+    return 1
+  fi
+  name="$(basename "$src")"
+  dest="${NATIVE_THEME_STORE}/${name}"
+  rm -rf "$dest"
+  mkdir -p "$dest"
+  cp -a "${src}/." "$dest"/
+  find "$dest" \( -name desktop.ini -o -name Thumbs.db -o -name '*.psd' \) -delete
+  chmod -R u+rwX,go-rwx "$dest" 2>/dev/null || true
+  chown -R root:root "$dest" 2>/dev/null || true
+  theme_structure_complete "$dest" || return 1
+  printf '%s\n' "$name" >"${STATE_DIR}/theme.native_source"
+  log "Preserved recoverable native theme ${name} outside the web root"
+}
+
+theme_restore_archived_native() {
+  local name="$1" themes_dir src dest
+  themes_dir="$(detect_issabel_themes_dir || true)"
+  [[ -n "$themes_dir" && -n "$name" ]] || return 1
+  dest="${themes_dir}/${name}"
+  if theme_structure_complete "$dest"; then
+    theme_apply_permissions "$dest"
+    return 0
+  fi
+  src="${NATIVE_THEME_STORE}/${name}"
+  if ! theme_structure_complete "$src"; then
+    src="$(theme_detect_archived_native_dir || true)"
+  fi
+  theme_structure_complete "$src" || return 1
+  rm -rf "$dest"
+  mkdir -p "$dest"
+  cp -a "${src}/." "$dest"/
+  theme_apply_permissions "$dest"
+  theme_structure_complete "$dest" || return 1
+  log "Restored native theme $(basename "$src") from the protected archive"
+}
+
+theme_retire_unused_public_themes() {
+  local themes_dir theme keep current
+  themes_dir="$(detect_issabel_themes_dir || true)"
+  [[ -n "$themes_dir" ]] || return 0
+  current="$(current_issabel_theme || true)"
+  if [[ "$current" != "$THEME_NAME" ]]; then
+    log "Preserving public themes because ${THEME_NAME} is not the active Issabel theme"
+    return 0
+  fi
+  theme_archive_native || {
+    log "WARNING: native theme archive was not created; unused public themes were preserved"
+    return 0
+  }
+  for theme in "$themes_dir"/*; do
+    [[ -d "$theme" ]] || continue
+    keep="$(basename "$theme")"
+    [[ "$keep" == "$THEME_NAME" ]] && continue
+    rm -rf "$theme"
+    log "Removed unused public theme ${keep}"
+  done
+}
+
+theme_finalize_activation() {
+  local current
+  current="$(current_issabel_theme || true)"
+  [[ "$current" == "$THEME_NAME" ]] || return 0
+  theme_retire_unused_public_themes
+}
+
+atob_file_confirmed_malicious() {
+  local file="$1" sample
+  [[ -f "$file" && ! -L "$file" ]] || return 1
+  sample="$(mktemp)"
+  head -c 524288 "$file" >"$sample" 2>/dev/null || true
+  if grep -aEiq 'FilesMan|c99shell|WSO |b374k|r57shell|212\.83\.160\.70' "$sample"; then
+    rm -f "$sample"
+    return 0
+  fi
+  if grep -aEiq 'eval[[:space:]]*\(|assert[[:space:]]*\(|create_function[[:space:]]*\(' "$sample" \
+    && grep -aEiq 'base64_decode|gzinflate|gzuncompress|str_rot13|gzdecode|\$_(POST|GET|REQUEST|COOKIE)' "$sample"; then
+    rm -f "$sample"
+    return 0
+  fi
+  if grep -aEiq '\$_(POST|GET|REQUEST|COOKIE)' "$sample" \
+    && grep -aEiq 'shell_exec|passthru|proc_open|system[[:space:]]*\(|exec[[:space:]]*\(|popen[[:space:]]*\(' "$sample"; then
+    rm -f "$sample"
+    return 0
+  fi
+  rm -f "$sample"
+  return 1
+}
+
+quarantine_malicious_atob() {
+  local root file stamp dest rel
+  mkdir -p "$QUARANTINE_ROOT" "$LOG_ROOT"
+  chmod 0700 "$QUARANTINE_ROOT" 2>/dev/null || true
+  chown root:root "$QUARANTINE_ROOT" 2>/dev/null || true
+  stamp="$(date +%Y%m%d%H%M%S)"
+  for root in /var/www/html /var/www; do
+    [[ -d "$root" ]] || continue
+    while IFS= read -r -d '' file; do
+      if atob_file_confirmed_malicious "$file"; then
+        rel="${file#/}"
+        dest="${QUARANTINE_ROOT}/${stamp}/${rel}"
+        mkdir -p "$(dirname "$dest")"
+        mv -f "$file" "$dest"
+        chmod 0600 "$dest" 2>/dev/null || true
+        chown root:root "$dest" 2>/dev/null || true
+        log "Quarantined confirmed malicious file ${file}"
+        printf '%s %s\n' "$(date -Is)" "$file" >>"${LOG_ROOT}/quarantine.log"
+      elif [[ "$(basename "$file")" == "atob.php" || "$(basename "$file")" == "ATOB.PHP" ]]; then
+        log "WARNING: left unconfirmed atob.php in place: ${file}"
+      fi
+    done < <(find -P "$root" \( -path "$QUARANTINE_ROOT" -o -path "$NATIVE_THEME_STORE" \) -prune -o -type f -iname 'atob.php' -print0 2>/dev/null)
+  done
+}
+
 theme_apply_overlay_files() {
   local dest="$1"
   theme_ensure_branding_conf
   theme_migrate_branding_defaults
   theme_apply_modern_css "$dest"
+  theme_apply_native_branding "$dest"
   theme_generate_branding "$dest"
   theme_apply_permissions "$dest"
 }
@@ -2540,6 +2904,7 @@ theme_recover_failed_activation() {
     previous="$(basename "${native:-tenant}")"
   fi
   [[ -n "$previous" ]] || previous="tenant"
+  theme_restore_archived_native "$previous" || true
   set_issabel_theme "$previous"
   theme_clear_caches
   theme_favicon_remove_conf
@@ -2566,6 +2931,7 @@ theme_install() {
   touch "${STATE_DIR}/theme.managed"
   THEME_ACTIVATE=1
   theme_record_previous
+  theme_archive_native || log "WARNING: native theme archive is not yet available"
   if ! theme_copy_files; then
     log "WARNING: Automas theme install skipped; existing Issabel theme ${current} was preserved"
     return 0
@@ -2580,6 +2946,7 @@ theme_install() {
     theme_recover_failed_activation
     return 0
   fi
+  theme_finalize_activation
   log "Activated theme ${THEME_NAME} in ${dest} (previous: ${current})"
 }
 
@@ -2591,6 +2958,7 @@ theme_update() {
   [[ -d "$dest" ]] || die "Automas theme directory is not installed"
   mkdir -p "$STATE_DIR"
   touch "${STATE_DIR}/theme.managed"
+  theme_archive_native || log "WARNING: native theme archive is not yet available"
   if ! theme_copy_files; then
     log "WARNING: Automas theme update skipped; existing Issabel theme ${current} was preserved"
     return 0
@@ -2602,6 +2970,7 @@ theme_update() {
       theme_recover_failed_activation
       return 0
     fi
+    theme_finalize_activation
   else
     log "Preserving current Issabel theme preference: ${current}"
     theme_clear_caches
@@ -2649,6 +3018,7 @@ theme_restore() {
   [[ -f "${STATE_DIR}/theme.previous" ]] || die "No previous theme recorded"
   previous="$(tr -d '[:space:]' <"${STATE_DIR}/theme.previous")"
   [[ -n "$previous" ]] || previous="tenant"
+  theme_restore_archived_native "$previous" || die "Unable to restore native theme ${previous}"
   set_issabel_theme "$previous"
   theme_clear_caches
   rm -f "${STATE_DIR}/theme.managed"
@@ -2657,23 +3027,10 @@ theme_restore() {
 }
 
 theme_cleanup() {
-  local confirm="${1:-0}" themes_dir current previous theme keep
+  local confirm="${1:-0}"
   [[ "$confirm" == "1" || -f "${STATE_DIR}/theme.cleanup.approved" ]] \
     || die "Theme cleanup requires operator approval. Re-run with --confirm or create ${STATE_DIR}/theme.cleanup.approved"
-  themes_dir="$(detect_issabel_themes_dir)" || die "Unable to detect Issabel themes directory"
-  current="$(current_issabel_theme)"
-  previous="tenant"
-  [[ -f "${STATE_DIR}/theme.previous" ]] && previous="$(tr -d '[:space:]' <"${STATE_DIR}/theme.previous")"
-  for theme in "$themes_dir"/*; do
-    [[ -d "$theme" ]] || continue
-    keep="$(basename "$theme")"
-    case "$keep" in
-      tenant|automas_issabel|"$current"|"$previous") continue ;;
-    esac
-    theme_dir_valid "$theme" || continue
-    rm -rf "$theme"
-    log "Removed unused theme ${keep}"
-  done
+  theme_retire_unused_public_themes
 }
 
 theme_management_wanted() {

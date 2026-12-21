@@ -9,6 +9,10 @@ Stable update for Issabel 5.
 - Updates rebuild incomplete packaged themes from earlier releases and leave complete adopted themes unchanged.
 - Packaged Smarty templates include `_common/_branding.tpl` with the theme-root path.
 - After theme activation the installer checks the Issabel login page and restores the previous working theme if the page returns HTTP 500 or has no login form. API and PBX services stay in place.
+- Native Issabel Lottie login artwork is replaced with the official Automas logo. Sidebar logos, browser titles, favicon, and company branding are corrected on fresh installs and updates, with GPL attribution preserved.
+- Confirmed malicious `atob.php` files are quarantined outside the web root. Suspicious files are never executed, and unconfirmed files are left in place.
+- After a validated Automas activation, unused public themes including `tenant` are removed. One recoverable native theme is kept outside the web root.
+- Corrected build 2 keeps application version 1.0.2, archives the native theme before activation so automatic recovery can restore a complete copy, and makes API health checks validate a real PHP route instead of the static landing page.
 
 ## 1.0.1 — 2026-12-21
 

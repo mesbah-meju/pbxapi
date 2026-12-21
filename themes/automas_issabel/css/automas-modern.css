@@ -100,6 +100,11 @@ body.login-page .login-header img {
   padding: 0;
 }
 
+body.login-page #animIssabel,
+body.login-page .login-header svg {
+  display: none !important;
+}
+
 body.login-page .login-header .description,
 body.login-page .login-progressbar-indicator {
   display: none !important;
