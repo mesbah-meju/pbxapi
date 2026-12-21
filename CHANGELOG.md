@@ -1,5 +1,12 @@
 # Automas API changelog
 
+## 1.0.1 — 2026-12-21
+
+Stable update for Issabel 5.
+
+- Login uses the updated Automas logo from the current theme package.
+- Install and update copy the login logo onto managed Automas themes so existing servers receive the new image automatically.
+
 ## 1.0.0 — 2026-12-21
 
 Stable release for Issabel 5.

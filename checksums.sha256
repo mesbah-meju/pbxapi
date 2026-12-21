@@ -1,6 +1,6 @@
 # Automas API package checksums (SHA-256)
 # Vendor: Automas Technologies
-# Version: see VERSION (1.0.0 stable)
+# Version: see VERSION (1.0.1 stable)
 #
 # Official release archives embed a generated checksums.sha256 produced by
 # scripts/build-release.sh from the staged Linux release files.
@@ -9,7 +9,7 @@
 # Digest lines below cover the source package inventory using LF file bytes.
 0fa33032540aa78b9b0359277d2592ff223f98ac2b37994998ecb71614370a89  ./bin/automasapi-ctl
 8fece354c2f037ca1db1a8f9160272b5132ef80c022cd91b92b37e73a8f9a36e  ./bootstrap.php
-6bf0257f90468eae2e75601bec470db570a6f710b3390829f7a7045bee56f965  ./CHANGELOG.md
+56be130ba048a26fdddcbdc6d019460c9acc422ec2355f553989097edf263c03  ./CHANGELOG.md
 945f50be2aa8c2271131e0afa116fe1c48a10b9e78ee248650e0ff98fcbc000a  ./config/apache-automasapi.conf.example
 823f9e6ca211356ac10417e0aa5897374d6c6aa2c9f3087ab11ca5ce8db08de6  ./config/automasapi.conf.example
 68bc5124be9052b0680b4784d8f6a285ba2c4607509aa0ce278139f0a76b9b91  ./config/fail2ban/filter.d/automasapi.conf
@@ -66,11 +66,11 @@ b922c29452f9ac8c2d879992886a41011bcbd61a932a0e00dca71201292c4e53  ./controllers/
 a5aba52ab1c25a3090ce6d595a051e019c61b20d167a9273264f2338d1fcd3d1  ./controllers/writequeuelog.php
 672493fedc5ec94f1a8da270060ebf81a60978538951055aba5da640e1fae437  ./docs/CDR_REPAIR.md
 18f645a0f1a5cf749e45da9cdd5a1c663cf7ba02dd36283cfae06c22a411cb02  ./docs/COMPATIBILITY.md
-bd85397ada5e11fec514957b5ad3f284a716d674589c65f10fa6de052afafd22  ./docs/DISTRIBUTION.md
+4eac0ac45254de3899e2d878cdf8479948c561363aea4128572ec3e0795cc25f  ./docs/DISTRIBUTION.md
 67e092f2421747c09a9a9ccb302c7e024123b12e48b6d542205b8af2a368beda  ./docs/INSTALL.md
-80b7e02515c970624dba585c3219caff9b56c5fe4729075abc02ac520c5cdacd  ./docs/RELEASE.md
+cda780348c66e51ac63aca925a3b37dce8f800437bdc5a2d322cd89f5e9dcc63  ./docs/RELEASE.md
 3a616641cfdd41ab2f9c6aa79878340c2e1e4a2b48720f58e33a4dd8b50412aa  ./index.php
-c71542590f34c140682d573c9ab0de04db582bff7b4528c4fb876f081ce350e9  ./install-lib.sh
+00f9fb1d77ca3613e84b8ade33629cde5ced68b141da73de7383a89387405931  ./install-lib.sh
 26ee852826d6baa02c7f93e12d6eff7469c6a0d6c8781a8e3acdda7350fc8301  ./install.sh
 3a6584de6f95396c529b8dc74b4fd836b9bc4958fbaf73199c94b63e8cfd9db2  ./lib/audit.php
 8bba706fd744db98235731c81d0d6d8d09bcb839c4cd968aa630517a32b27e73  ./lib/auth.php
@@ -109,7 +109,7 @@ bc4169a600a8b33caf8659f762e4af7122f800b66280111100d3de82a13a1e98  ./lib/web/goog
 f3b31e9e89e3aaa4cd1744773ce05588040769e53b2f2bbc20572ea3ee0db26b  ./lib/web/oauth2.php
 0b5e0945795f5bf7f13b7e28278acdad8d9e21d6c5d4c557c95389989d2c1c19  ./lib/web/openid.php
 30587fbe3606d3b13ef4a0a4bdf4ce6743f3983a046f4a41892666fb3ef43608  ./lib/web/pingback.php
-a0940dfd885c9d10121363dfabef6d3b7485d8450c5259b2d86151892b36429d  ./manifest.json
+07dfcd707eafbffc383cfaebc42a73c9c82e7f5f12a357779c2d161255f3f261  ./manifest.json
 911a36e6b9d3f2bf2e0cbdbd2c9f7880e8a0a53e4f6f49026d99e94b8a5bda14  ./migrations/apply-schema.sh
 cbceb902bad671db597f1a284f9aaf8dac3614d1472856d3671e9e8e3a87122b  ./models/asmanager.php
 61a1ab4d5869da99a4dea62749439833bb201098f026b85d3af09f4220fdef79  ./models/asteriskmanager.php
@@ -127,7 +127,7 @@ e52e0be5aca320308cd0924138f1f067710183173be9012f77e7038b7ac28f18  ./public/.htac
 03ca8c3a5deee40098b88c583750d0bd1b4c2caab81a6379365f3907059d59f5  ./public/assets/landing.css
 c8bdaaa73b30cb54e78f26c77a7223b2926365b9df125b85dffa0a01d7049cb0  ./public/index.html
 a588559668b6ef56d56c448fe423aba9bff0430f70b40635cd7afc5d8e0dfae4  ./public/index.php
-b0982a098c1f119a78f0561778ce99d6c791198996f089bfdefc1ececcb77905  ./README.md
+d59fda4d69e0631e03884cf10486d48d164036052af0afa6c99efed75aba013a  ./README.md
 702bf50fc76368bb545c15d45d74a6a2de01f84719db30461d3cda9fa49961f3  ./readme.php
 9710aeedc500f64e42a0651ebfde21b937a0bbfc0597b910a4793f2b9bcc5865  ./rollback.sh
 61cafd6bf134faa5b1a5236ace99062af4e3228dfe92b96809ffea9190bd18ce  ./themes/automas_issabel/.htaccess
@@ -157,7 +157,7 @@ c46317bb6c452e700528f490a74687511d85fbf0b97f6f1bfd7b936613181aa0  ./themes/autom
 27d6c2d1f9f246f1b3dcd5e4f1a707a3510f2db6680685056efce9e264dc6dfe  ./themes/automas_issabel/images/help.png
 de03c1ada0f703f9f26b87d7e164c65ee2e75e4b91961db9eab5d7b751ceb609  ./themes/automas_issabel/images/Icon-user.png
 dcdfe5c9a4a6488d42f89bb128896634a2c9a96631ccc8f5f6ee44cf88753e83  ./themes/automas_issabel/images/information.png
-2adae1f18e83d720684ac391e90f0337cb6f633e4d94ab9b325d72060670642d  ./themes/automas_issabel/images/issabel_logo_mini.png
+549bcf43a79829b4015d27581bb50d3bc26377352fea05aa8b131d1efcb95578  ./themes/automas_issabel/images/issabel_logo_mini.png
 c80f927091b577a714a8def24ae49d69a51e15fea86685e48fca7e2c12995af1  ./themes/automas_issabel/images/issabel_logo_mini2.png
 daf5a0466ecda049a3d301c6739aaf00630af8123eb6c92ae1ac3907e1c75374  ./themes/automas_issabel/images/reload.png
 3160668225df6d766b740e1fc0d9085f79ba79901fb97419fe16b12a66f6d6b1  ./themes/automas_issabel/js/automas-login.js
@@ -168,4 +168,4 @@ e3f5e075df0544fd372046d49a0510a9ce56213df5fb621ac0db17ec64cbdbf8  ./uninstall.sh
 eb3923386d3f83499be031d59bf994119c49a1f89d369a96e42d4c8c52cabfd8  ./update.sh
 8ab0029df92174df2cc1dfe127a499ea0026ca7ec4b39916c809cd5b6d1cf0a4  ./upgrade.sh
 a8065ace734fbb770600d9b680d980f8e348dcba48d2e06e9626faca65581dcf  ./verify-release.sh
-59854984853104df5c353e2f681a15fc7924742f9a2e468c29af248dce45ce03  ./VERSION
+44e161e4495cac2cf7858043e9e6418e9579f0ddcfae826f9a372622968ce066  ./VERSION

@@ -2098,7 +2098,7 @@ theme_package_version() {
   elif [[ -f "${APP_ROOT}/VERSION" ]]; then
     ver="$(tr -d '[:space:]' <"${APP_ROOT}/VERSION")"
   fi
-  printf '%s\n' "${ver:-1.0.0}"
+  printf '%s\n' "${ver:-1.0.1}"
 }
 
 theme_write_overlay() {
