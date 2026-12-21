@@ -37,6 +37,17 @@ jobs:
       - name: Build release archive
         run: bash scripts/build-release.sh --version "${{ steps.ver.outputs.version }}"
 
+      - name: Confirm packaged manifest files
+        run: |
+          set -euo pipefail
+          ARCHIVE="dist/automasapi-v${{ steps.ver.outputs.version }}.tar.gz"
+          tar -tzf "$ARCHIVE" | grep -q 'config/fail2ban/filter.d/automasapi.conf'
+          tar -tzf "$ARCHIVE" | grep -q 'checksums.sha256'
+          if tar -tzf "$ARCHIVE" | grep -Eq '(^|/)config/automasapi\.conf$'; then
+            echo "Live config/automasapi.conf must not be packaged" >&2
+            exit 1
+          fi
+
       - name: Detect GPG signing secret
         id: gpg
         env:

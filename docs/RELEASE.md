@@ -3,12 +3,12 @@
 ## Versioning
 
 - File: `VERSION` (single line, no `v` prefix)
-- Git tags: `v` + VERSION (example: `v1.0.0-rc.2`)
-- Archive name: `automasapi-v1.0.0-rc.2.tar.gz`
+- Git tags: `v` + VERSION (example: `v1.0.0-rc.3`)
+- Archive name: `automasapi-v1.0.0-rc.3.tar.gz`
 - Changelog: `CHANGELOG.md`
 
-Current staging release: **1.0.0-rc.2**  
-Previous staging release: **1.0.0-rc.1**
+Current staging release: **1.0.0-rc.3**  
+Previous staging release: **1.0.0-rc.2**
 
 ## Maintainer checklist
 
@@ -31,8 +31,9 @@ Previous staging release: **1.0.0-rc.1**
 ## Package integrity
 
 - Build refuses live `config/automasapi.conf`, `.env`, private keys, and denied paths.
-- Manifest `install_copy` / `package_files` coverage is validated before archive creation.
-- The archive embeds `checksums.sha256` for contained files; `install.sh` verifies when digest lines are present.
+- The Fail2ban filter `config/fail2ban/filter.d/automasapi.conf` is packaged with the release.
+- Manifest `install_copy` / `package_files` coverage is validated before archive creation and again against the staged files.
+- Text files are stored with LF line endings. The archive embeds `checksums.sha256` generated from those Linux release files; `install.sh` verifies when digest lines are present.
 
 ## Signing policy
 

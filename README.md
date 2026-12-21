@@ -463,7 +463,3 @@ HTTP Status: HTTP/1.1 200 OK
 *Response*
 
 There is no response body
-
-
-#   p b x a p i  
- 

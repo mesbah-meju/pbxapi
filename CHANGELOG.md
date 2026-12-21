@@ -1,6 +1,8 @@
 # Automas API changelog
 
-## Unreleased
+## 1.0.0-rc.3 — 2026-12-21
+
+Staging release for Issabel 5.
 
 - Installer now defaults the public URL to `/pbxapi`, with an optional fresh-install name.
 - Updates preserve the existing public URL, credentials and configuration.
@@ -13,6 +15,8 @@
 - `automasapi-ctl` can manage trusted IPs, HTTPS, security status, and firewall status after installation.
 - API IP restrictions stay separate from SIP, RTP, AMI, WebRTC, and SSH firewall rules.
 - The public API is activated only after deployment and health checks succeed.
+- Release packaging keeps LF line endings, includes the Fail2ban filter, and generates checksums from the Linux archive files.
+- Live `config/automasapi.conf` credentials remain excluded from the package.
 
 ## 1.0.0-rc.2 — 2026-12-21
 

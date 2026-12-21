@@ -9,8 +9,10 @@
 .env
 .env.*
 !.env.example
-**/automasapi.conf
-!config/automasapi.conf.example
+/automasapi.conf
+/config/automasapi.conf
+!/config/automasapi.conf.example
+!/config/fail2ban/filter.d/automasapi.conf
 *.pem
 *.key
 *private*

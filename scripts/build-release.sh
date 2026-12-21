@@ -136,17 +136,107 @@ copy_dir_filtered() {
   local rel="$1"
   local src="${ROOT}/${rel}"
   local dst="${STAGE}/${NAME}/${rel}"
+  local exclude_live=()
   [[ -d "$src" ]] || { echo "ERROR: missing required directory: $rel" >&2; exit 1; }
   mkdir -p "$dst"
-  # Copy tree excluding junk
+  # Exclude only the live generated config. The Fail2ban filter is also named
+  # automasapi.conf and must ship with the release.
+  if [[ "$rel" == "config" ]]; then
+    exclude_live+=(--exclude='./automasapi.conf')
+  fi
   tar -C "$src" \
     --exclude='.git' \
     --exclude='*.log' \
     --exclude='*.bak' \
     --exclude='*.sqlite' \
     --exclude='.env' \
-    --exclude='automasapi.conf' \
+    "${exclude_live[@]}" \
     -cf - . | tar -C "$dst" -xf -
+}
+
+is_text_file() {
+  local file="$1"
+  [[ -s "$file" ]] || return 0
+  grep -Iq . "$file" 2>/dev/null
+}
+
+normalize_stage_lf() {
+  local f tmp
+  while IFS= read -r -d '' f; do
+    is_text_file "$f" || continue
+    if grep -q $'\r' "$f" 2>/dev/null; then
+      tmp="${f}.lf"
+      tr -d '\r' <"$f" >"$tmp"
+      mv -f "$tmp" "$f"
+    fi
+  done < <(find "${STAGE}/${NAME}" -type f -print0)
+}
+
+verify_staged_manifest_files() {
+  php -r '
+    $stage = rtrim($argv[1], "/\\");
+    $manifestPath = $argv[2];
+    $m = json_decode(file_get_contents($manifestPath), true);
+    if (!is_array($m)) {
+      fwrite(STDERR, "ERROR: invalid JSON in manifest.json\n");
+      exit(1);
+    }
+    $missing = array();
+    $pkg = isset($m["package_files"]) && is_array($m["package_files"]) ? $m["package_files"] : array();
+    foreach ($pkg as $rel) {
+      $rel = str_replace("\\", "/", (string)$rel);
+      $path = $stage . "/" . rtrim($rel, "/");
+      $wantDir = (substr($rel, -1) === "/") || is_dir($path);
+      if ($wantDir) {
+        if (!is_dir($path)) {
+          $missing[] = $rel;
+          continue;
+        }
+        $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($path, FilesystemIterator::SKIP_DOTS));
+        $count = 0;
+        foreach ($it as $file) {
+          if ($file->isFile()) { $count++; }
+        }
+        if ($count === 0) {
+          $missing[] = $rel . " (empty directory)";
+        }
+      } elseif (!is_file($path)) {
+        $missing[] = $rel;
+      }
+    }
+    foreach (($m["install_copy"] ?? array()) as $entry) {
+      if (empty($entry["src"]) || !empty($entry["optional"])) {
+        continue;
+      }
+      $src = rtrim(str_replace("\\", "/", $entry["src"]), "/");
+      $path = $stage . "/" . $src;
+      if (!is_file($path) && !is_dir($path)) {
+        $missing[] = $entry["src"] . " (install_copy)";
+      }
+    }
+    $required = array(
+      "config/fail2ban/filter.d/automasapi.conf",
+      "config/fail2ban/jail.d/automasapi.local",
+      "checksums.sha256"
+    );
+    foreach ($required as $rel) {
+      if ($rel === "checksums.sha256") {
+        continue;
+      }
+      if (!is_file($stage . "/" . $rel)) {
+        $missing[] = $rel;
+      }
+    }
+    if (is_file($stage . "/config/automasapi.conf") || is_file($stage . "/.env")) {
+      fwrite(STDERR, "ERROR: live credentials present in release stage\n");
+      exit(1);
+    }
+    if ($missing) {
+      fwrite(STDERR, "ERROR: release stage missing required files:\n  - " . implode("\n  - ", array_unique($missing)) . "\n");
+      exit(1);
+    }
+    echo "STAGE_OK\n";
+  ' "${STAGE}/${NAME}" "$MANIFEST"
 }
 
 echo "-- copy production files --"
@@ -190,13 +280,18 @@ done < <(find "${STAGE}/${NAME}" -type f -print0)
 
 find "${STAGE}/${NAME}" -type f \( \
   -name '*.sqlite' -o -name '*.sqlite-*' -o -name 'key.pepper' \
-  -o -name '*.log' -o -name '*.bak' -o -name '.env' -o -name 'automasapi.conf' \
+  -o -name '*.log' -o -name '*.bak' -o -name '.env' \
   -o -name '*private*' -o -name 'secring.*' \
 \) -print -delete 2>/dev/null || true
 
 rm -f "${STAGE}/${NAME}/config/automasapi.conf" 2>/dev/null || true
+[[ -f "${STAGE}/${NAME}/config/fail2ban/filter.d/automasapi.conf" ]] \
+  || { echo "ERROR: release is missing config/fail2ban/filter.d/automasapi.conf" >&2; exit 1; }
 
-# Generate package-internal checksums for installed file integrity.
+echo "-- normalize LF line endings --"
+normalize_stage_lf
+
+# Generate package-internal checksums from the staged Linux release files.
 # Do not pipe a shell function through xargs (not an external command).
 (
   cd "${STAGE}/${NAME}"
@@ -206,6 +301,11 @@ rm -f "${STAGE}/${NAME}/config/automasapi.conf" 2>/dev/null || true
     sha256_file "$rel" >>checksums.sha256
   done < <(find . -type f ! -name 'checksums.sha256' -print0 | LC_ALL=C sort -z)
 )
+
+echo "-- verify staged manifest files --"
+verify_staged_manifest_files
+[[ -f "${STAGE}/${NAME}/checksums.sha256" ]] \
+  || { echo "ERROR: staged checksums.sha256 missing" >&2; exit 1; }
 
 cat >"${STAGE}/${NAME}/RELEASE_INFO.txt" <<EOF
 Automas API release
