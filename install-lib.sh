@@ -3348,7 +3348,8 @@ scan_file_suspicious() {
   if grep -aEiq 'eval[[:space:]]*(/\*[^*]*\*/[[:space:]]*)?\([[:space:]]*base64_decode|(system|shell_exec|passthru|exec|popen|proc_open)[[:space:]]*\([[:space:]]*\$_(REQUEST|GET|POST|COOKIE)|NewQbx|lookii|QlcdGuDwHoJRx6DaYkdotaj1|Emad__Was__Here' "$file"; then
     return 0
   fi
-  if grep -aEiq '\$_SESSION[[:space:]]*\[[[:space:]]*['\''"]issabel_user['\''"][[:space:]]*\][[:space:]]*=[[:space:]]*\$_(GET|POST|REQUEST|COOKIE)' "$file"; then
+  if grep -aEiq '\$_SESSION[[:space:]]*\[[[:space:]]*['\''"]issabel_user['\''"][[:space:]]*\][[:space:]]*=[[:space:]]*\$_(GET|POST|REQUEST|COOKIE)' "$file" \
+    && ! grep -aEiq 'authenticateUser|issabel_pass' "$file"; then
     return 0
   fi
   if grep -aEiq 'session_name[[:space:]]*\([[:space:]]*['\''"]elastixSession' "$file" \

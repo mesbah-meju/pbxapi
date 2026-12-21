@@ -143,6 +143,7 @@ deploy_files() {
   copy_tree "${PKG_DIR}/controllers" "${APP_ROOT}/controllers"
   [[ -f "${PKG_DIR}/Parsedown.php" ]] && cp -a "${PKG_DIR}/Parsedown.php" "${APP_ROOT}/Parsedown.php"
   cp -a "${PKG_DIR}/VERSION" "${APP_ROOT}/VERSION"
+  [[ -f "${PKG_DIR}/BUILD" ]] && cp -a "${PKG_DIR}/BUILD" "${APP_ROOT}/BUILD"
   cp -a "${PKG_DIR}/manifest.json" "${APP_ROOT}/manifest.json"
   cp -a "${PKG_DIR}/install-lib.sh" "${APP_ROOT}/install-lib.sh"
   [[ -f "${PKG_DIR}/rollback.sh" ]] && cp -a "${PKG_DIR}/rollback.sh" "${APP_ROOT}/rollback.sh"
