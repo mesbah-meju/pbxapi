@@ -668,6 +668,18 @@ mark_legacy_replaced() {
   touch "${STATE_DIR}/legacy_replaced"
 }
 
+backup_path_protected() {
+  local path="$1" marker recorded
+  [[ -n "$path" ]] || return 1
+  [[ "$path" == "$ORIGINAL_LEGACY_BACKUP" ]] && return 0
+  for marker in last_backup last_update_backup last_upgrade_backup original_issabel_backup; do
+    [[ -f "${STATE_DIR}/${marker}" ]] || continue
+    recorded="$(tr -d '[:space:]' <"${STATE_DIR}/${marker}")"
+    [[ -n "$recorded" && "$path" == "$recorded" ]] && return 0
+  done
+  return 1
+}
+
 prune_backups() {
   local keep="${BACKUP_RETAIN}"
   [[ -d "$BACKUP_ROOT" ]] || return 0
@@ -676,8 +688,9 @@ prune_backups() {
   local i=0
   local d
   for d in "${dirs[@]:-}"; do
+    [[ -n "$d" ]] || continue
     i=$((i + 1))
-    if [[ "$i" -gt "$keep" ]]; then
+    if [[ "$i" -gt "$keep" ]] && ! backup_path_protected "$d"; then
       rm -rf "$d"
     fi
   done
@@ -822,6 +835,23 @@ is_activated() {
   [[ -f "${STATE_DIR}/steps/activated" || -f "${STATE_DIR}/activation.approved" ]]
 }
 
+is_release_extract() {
+  local path="$1"
+  [[ -n "$path" && -d "$path" ]] || return 1
+  [[ -d "${path}/.git" ]] && return 1
+  [[ -f "${path}/install.sh" && -f "${path}/install-lib.sh" && -f "${path}/VERSION" ]]
+}
+
+cleanup_protected_path() {
+  local path="$1"
+  case "$path" in
+    ""|/|/root|/usr|/var|/opt|/etc|/var/www|/var/www/html|"$APP_ROOT"|"$PUBLIC_ROOT"|"$CONFIG_ROOT"|"$RUNTIME_ROOT"|"$LOG_ROOT"|"$BACKUP_ROOT"|"$STATE_DIR"|"$SHARE_ROOT")
+      return 0
+      ;;
+  esac
+  return 1
+}
+
 cleanup_installer_artifacts() {
   local pkg="${1:-}"
   # Never delete a development repository.
@@ -835,19 +865,38 @@ cleanup_installer_artifacts() {
   cleanup_one() {
     local path="$1"
     [[ -n "$path" && -e "$path" ]] || return 0
+    cleanup_protected_path "$path" && return 0
     [[ -d "${path}/.git" ]] && return 0
+    if [[ -d "$path" ]] && is_release_extract "$path"; then
+      rm -rf "$path"
+      return 0
+    fi
     case "$path" in
-      /var/lib/automasapi/*|/tmp/automasapi-*|/tmp/automasapi.*|/root/automasapi-release|/root/automasapi-release/*)
+      /var/lib/automasapi/automasapi-*|/tmp/automasapi-*|/tmp/automasapi.*|/var/tmp/automasapi-*|/root/automasapi-release|/root/automasapi-release/*|/root/automasapi-v*)
         rm -rf "$path"
         ;;
     esac
   }
 
+  cleanup_release_dir() {
+    local dir="$1"
+    [[ -d "$dir" ]] || return 0
+    find "$dir" -maxdepth 1 \( -name 'automasapi-v*.tar.gz' -o -name 'automasapi-v*.tar.gz.sha256' -o -name 'automasapi-v*.tar.gz.asc' -o -name 'automasapi-v*-INSTALL.txt' -o -name 'automasapi-v*-RELEASE_INFO.txt' -o -name 'automasapi-v*-checksums.sha256' \) -exec rm -f {} \;
+    find "$dir" -mindepth 1 -maxdepth 1 -type d -name 'automasapi-v*' ! -exec test -d '{}/.git' \; -exec rm -rf {} \;
+  }
+
   cleanup_one "$recorded"
+  cleanup_one "$pkg"
   cleanup_one "/tmp/automasapi-stage"
-  if [[ -d /root/automasapi-release ]]; then
-    find /root/automasapi-release -maxdepth 1 \( -name 'automasapi-v*.tar.gz' -o -name 'automasapi-v*.tar.gz.sha256' -o -name 'automasapi-v*.tar.gz.asc' -o -name 'automasapi-v*-INSTALL.txt' -o -name 'automasapi-v*-RELEASE_INFO.txt' \) -exec rm -f {} \;
-    find /root/automasapi-release -mindepth 1 -maxdepth 1 -type d -name 'automasapi-v*' ! -exec test -d '{}/.git' \; -exec rm -rf {} \;
+  cleanup_release_dir /root
+  cleanup_release_dir /root/automasapi-release
+  cleanup_release_dir /tmp
+  cleanup_release_dir /var/tmp
+  if [[ -n "$pkg" ]]; then
+    cleanup_release_dir "$(dirname "$pkg")"
+  fi
+  if [[ -d "$SHARE_ROOT" ]]; then
+    find "$SHARE_ROOT" -maxdepth 1 \( -name 'automasapi-v*.tar.gz' -o -name '*.tar.gz' -o -name '*.bak' -o -name '*.old' \) -exec rm -f {} \;
   fi
 }
 
@@ -2049,7 +2098,7 @@ theme_package_version() {
   elif [[ -f "${APP_ROOT}/VERSION" ]]; then
     ver="$(tr -d '[:space:]' <"${APP_ROOT}/VERSION")"
   fi
-  printf '%s\n' "${ver:-1.0.0-rc.6}"
+  printf '%s\n' "${ver:-1.0.0}"
 }
 
 theme_write_overlay() {
@@ -2167,10 +2216,10 @@ theme_apply_modern_css() {
   version="$(theme_package_version)"
   mkdir -p "${dest}/css"
   cp -a "${src}/css/automas-modern.css" "${dest}/css/automas-modern.css"
-  if [[ -f "${src}/css/overrides.css" ]]; then
+  if theme_css_referenced "$dest" "css/overrides.css" && [[ -f "${src}/css/overrides.css" || -f "${dest}/css/overrides.css" ]]; then
     theme_write_overlay "${dest}/css/overrides.css" "automas-modern.css" "$version"
   fi
-  if [[ -f "${dest}/css/theme.css" || -f "${src}/css/theme.css" ]]; then
+  if theme_css_referenced "$dest" "css/theme.css"; then
     theme_write_overlay "${dest}/css/theme.css" "automas-modern.css" "$version"
   fi
   for href in \
@@ -2188,16 +2237,16 @@ theme_apply_modern_css() {
       theme_write_overlay "$overlay" "$import_path" "$version"
     fi
   done
-  if [[ -f "${dest}/css/purple.css" ]]; then
+  if theme_css_referenced "$dest" "css/purple.css" && [[ -f "${dest}/css/purple.css" ]]; then
     theme_write_overlay "${dest}/css/purple.css" "automas-modern.css" "$version"
   fi
-  if [[ -f "${dest}/css/purple-login.css" ]]; then
+  if theme_css_referenced "$dest" "css/purple-login.css" && [[ -f "${dest}/css/purple-login.css" ]]; then
     theme_write_overlay "${dest}/css/purple-login.css" "automas-modern.css" "$version"
   fi
   if [[ -f "${src}/.htaccess" ]]; then
     cp -a "${src}/.htaccess" "${dest}/.htaccess"
   fi
-  if [[ ! -f "${dest}/images/issabel_logo_mini.png" && -f "${src}/images/issabel_logo_mini.png" ]]; then
+  if [[ -f "${src}/images/issabel_logo_mini.png" ]]; then
     mkdir -p "${dest}/images"
     cp -a "${src}/images/issabel_logo_mini.png" "${dest}/images/issabel_logo_mini.png"
   fi
@@ -2206,8 +2255,85 @@ theme_apply_modern_css() {
     cp -a "${src}/images/issabel_logo_mini2.png" "${dest}/images/issabel_logo_mini2.png"
   fi
   theme_apply_favicon "$dest"
+  theme_apply_login_toggle "$dest"
+  theme_cleanup_obsolete_assets "$dest"
   printf '%s\n' "$version" >"${dest}/.automas-theme-version"
   touch "${dest}/css/automas-modern.css"
+}
+
+theme_css_referenced() {
+  local dest="$1" rel="$2"
+  [[ -d "${dest}/_common" ]] || return 1
+  grep -R --include='*.tpl' -F "$rel" "${dest}/_common" >/dev/null 2>&1
+}
+
+theme_is_managed_overlay() {
+  local file="$1"
+  [[ -f "$file" ]] || return 1
+  grep -Fq 'Automas managed overlay' "$file"
+}
+
+theme_cleanup_obsolete_assets() {
+  local dest="$1" file rel
+  [[ -d "$dest" ]] || return 0
+  find "$dest" \( -name desktop.ini -o -name Thumbs.db -o -name '*.psd' -o -name '*.bak' -o -name '*.old' -o -name '*.orig' -o -name '*~' \) -delete 2>/dev/null || true
+  for file in "${dest}/css/overrides.css" "${dest}/css/theme.css" "${dest}/css/purple.css" "${dest}/css/purple-login.css"; do
+    [[ -f "$file" ]] || continue
+    rel="${file#${dest}/}"
+    if theme_is_managed_overlay "$file" && ! theme_css_referenced "$dest" "$rel"; then
+      rm -f "$file"
+    fi
+  done
+}
+
+theme_apply_login_toggle() {
+  local dest="$1" src custom tmp
+  src="$(theme_package_dir || true)"
+  [[ -n "$src" && -f "${src}/js/automas-login.js" ]] || return 0
+  mkdir -p "${dest}/js"
+  cp -a "${src}/js/automas-login.js" "${dest}/js/automas-login.js"
+  chmod 0644 "${dest}/js/automas-login.js" || true
+  if [[ -f "${src}/js/theme.js" ]] && grep -R --include='*.tpl' -F 'js/theme.js' "${dest}/_common" >/dev/null 2>&1; then
+    cp -a "${src}/js/theme.js" "${dest}/js/theme.js"
+    chmod 0644 "${dest}/js/theme.js" || true
+  fi
+  custom="${dest}/js/neon-custom.js"
+  [[ -f "$custom" ]] || return 0
+  tmp="$(mktemp)"
+  awk '
+    BEGIN { skip=0 }
+    /^\/\* Automas password view toggle/ { skip=1; next }
+    skip && /Automas password view toggle end/ { skip=0; next }
+    skip { next }
+    { print }
+  ' "$custom" >"$tmp"
+  cat >>"$tmp" <<'EOF'
+
+/* Automas password view toggle begin */
+(function () {
+  if (!document.body || !document.body.classList.contains('login-page')) { return; }
+  if (window.__automasLoginToggle || document.querySelector('script[data-automas-login]')) { return; }
+  var scripts = document.getElementsByTagName('script');
+  var base = '';
+  var i, src, idx;
+  for (i = 0; i < scripts.length; i += 1) {
+    src = scripts[i].src || '';
+    idx = src.indexOf('/js/neon-custom.js');
+    if (idx !== -1) {
+      base = src.substring(0, idx);
+      break;
+    }
+  }
+  if (!base) { return; }
+  var el = document.createElement('script');
+  el.src = base + '/js/automas-login.js';
+  el.setAttribute('data-automas-login', '1');
+  document.body.appendChild(el);
+})();
+/* Automas password view toggle end */
+EOF
+  cat "$tmp" >"$custom"
+  rm -f "$tmp"
 }
 
 theme_backup_managed_css() {
@@ -2219,7 +2345,7 @@ theme_backup_managed_css() {
   tmp="$(mktemp -d)"
   mkdir -p "${tmp}/css"
   local rel
-  for rel in css/automas-modern.css css/overrides.css css/theme.css css/purple.css css/purple-login.css css/branding.css favicon.ico .htaccess .automas-theme-version; do
+  for rel in css/automas-modern.css css/overrides.css css/theme.css css/purple.css css/purple-login.css css/branding.css js/automas-login.js js/theme.js js/neon-custom.js favicon.ico .htaccess .automas-theme-version; do
     if [[ -f "${theme_dir}/${rel}" ]]; then
       mkdir -p "${tmp}/$(dirname "$rel")"
       cp -a "${theme_dir}/${rel}" "${tmp}/${rel}"
@@ -2318,7 +2444,7 @@ theme_update() {
   theme_clear_caches
   mkdir -p "$STATE_DIR"
   touch "${STATE_DIR}/theme.managed"
-  log "Updated managed theme styling in ${dest}; templates and scripts were preserved"
+  log "Updated managed theme styling in ${dest}; login templates and existing credentials were preserved"
 }
 
 theme_status() {

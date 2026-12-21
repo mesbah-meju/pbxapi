@@ -218,8 +218,6 @@ activate() {
     die "Health checks failed; API was not activated"
   fi
   mark_step activated
-  cleanup_installer_artifacts "$PKG_DIR"
-  prune_backups
   log "Activated at https://<PBX_DOMAIN>${PUBLIC_URL_PATH}"
 }
 
@@ -288,6 +286,7 @@ main() {
     deploy_management_files
     activate
     apply_optional_theme
+    cleanup_after_success
     exit 0
   fi
 
@@ -309,6 +308,7 @@ main() {
     apply_install_security_preferences
     activate
     apply_optional_theme
+    cleanup_after_success
     exit 0
   fi
 
@@ -328,6 +328,7 @@ main() {
   apply_install_security_preferences
   activate
   apply_optional_theme
+  cleanup_after_success
 }
 
 apply_optional_theme() {
@@ -339,6 +340,11 @@ apply_optional_theme() {
   if [[ "${REMOVE_UNUSED_THEMES:-0}" == "1" ]]; then
     theme_cleanup 1
   fi
+}
+
+cleanup_after_success() {
+  cleanup_installer_artifacts "$PKG_DIR"
+  prune_backups
 }
 
 main "$@"

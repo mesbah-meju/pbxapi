@@ -1,6 +1,6 @@
-/* Automas Issabel modernization — CSS only.
+/* Automas Issabel modernization.
    Scoped to Neon/elastixneo markup used by the live Issabel GUI
-   (body.login-page, body.mainBody.page-body) and to Automas RC4 templates.
+   (body.login-page, body.mainBody.page-body) and to Automas templates.
    Chart tables, jqPlot legends, graphs, Flash objects and embedded widgets
    keep their generated layout. */
 
@@ -96,9 +96,8 @@ body.login-page .login-header img {
   max-width: 188px !important;
   max-height: 72px !important;
   margin: 0 auto !important;
-  background: #000;
-  border-radius: 8px;
-  padding: 8px 12px;
+  background: transparent;
+  padding: 0;
 }
 
 body.login-page .login-header .description,
@@ -179,6 +178,52 @@ body.login-page .login-form .form-group .input-group .form-control {
   padding: 0 12px !important;
   font-size: 14px !important;
   line-height: 44px !important;
+}
+
+body.login-page .login-form .automas-pass-group,
+body.login-screen .automas-pass-wrap {
+  position: relative !important;
+}
+
+body.login-page .login-form .automas-pass-group .form-control,
+body.login-screen .automas-pass-wrap .form-control {
+  padding-right: 44px !important;
+}
+
+body.login-screen .automas-pass-wrap {
+  margin-bottom: 12px;
+}
+
+body.login-screen .automas-pass-wrap .form-control {
+  margin-bottom: 0;
+}
+
+body.login-page .login-form .automas-pass-toggle,
+body.login-screen .automas-pass-wrap .automas-pass-toggle {
+  position: absolute !important;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  width: 44px;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #1b3f6b;
+  cursor: pointer;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+}
+
+body.login-page .login-form .automas-pass-toggle:hover,
+body.login-page .login-form .automas-pass-toggle:focus,
+body.login-screen .automas-pass-wrap .automas-pass-toggle:hover,
+body.login-screen .automas-pass-wrap .automas-pass-toggle:focus {
+  color: #f15a24;
+  outline: none;
 }
 
 body.login-page .login-form .form-group .input-group .form-control::-webkit-input-placeholder {
@@ -267,9 +312,8 @@ body.login-screen .login-topbar {
 }
 
 body.login-screen .login-logo-plate {
-  background: #000;
-  padding: 10px 12px;
-  border-radius: 8px;
+  background: transparent;
+  padding: 0;
 }
 
 body.login-screen .login-logo-plate img {

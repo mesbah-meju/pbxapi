@@ -2,7 +2,7 @@
 
 **Product:** Automas API  
 **Vendor:** Automas Technologies  
-**Current staging tag:** `v1.0.0-rc.6`
+**Current stable tag:** `v1.0.0`
 
 ## Initial GitHub repository setup
 
@@ -17,18 +17,18 @@
 
 ## Creating a release
 
-1. Set `VERSION` (already `1.0.0-rc.6` for this staging release) and update `CHANGELOG.md`.
+1. Set `VERSION` (already `1.0.0` for this stable release) and update `CHANGELOG.md`.
 2. Commit and push to the default branch.
 3. Create and push an annotated tag:
 
 ```bash
-git tag -a v1.0.0-rc.6 -m "Automas API 1.0.0-rc.6"
-git push origin v1.0.0-rc.6
+git tag -a v1.0.0 -m "Automas API 1.0.0"
+git push origin v1.0.0
 ```
 
 4. GitHub Actions runs `.github/workflows/release.yml`:
    - Validates `manifest.json` coverage
-   - Builds `dist/automasapi-v1.0.0-rc.6.tar.gz`
+   - Builds `dist/automasapi-v1.0.0.tar.gz`
    - Writes `.sha256` checksum
    - Signs with GPG when secrets are configured
    - Publishes a GitHub Release with assets and install notes
@@ -37,8 +37,8 @@ Local maintainer build (no publish):
 
 ```bash
 bash scripts/validate-manifest.sh
-bash scripts/build-release.sh --version 1.0.0-rc.6
-AUTOMASAPI_GPG_KEY_ID=… bash scripts/sign-release.sh dist/automasapi-v1.0.0-rc.6.tar.gz
+bash scripts/build-release.sh --version 1.0.0
+AUTOMASAPI_GPG_KEY_ID=… bash scripts/sign-release.sh dist/automasapi-v1.0.0.tar.gz
 ```
 
 ## Secure download of private release assets (PuTTY / Windows)
@@ -49,9 +49,9 @@ Private repositories require authentication. Prefer a fine-scoped personal acces
 
 ```bash
 gh auth login
-gh release download v1.0.0-rc.6 -R OWNER/REPO \
-  -p "automasapi-v1.0.0-rc.6.tar.gz*" \
-  -p "automasapi-v1.0.0-rc.6-*.txt"
+gh release download v1.0.0 -R OWNER/REPO \
+  -p "automasapi-v1.0.0.tar.gz*" \
+  -p "automasapi-v1.0.0-*.txt"
 ```
 
 ### Option B — curl with token, then PSCP to the PBX
@@ -64,14 +64,14 @@ $BSTR = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($Token)
 $Plain = [Runtime.InteropServices.Marshal]::PtrToStringAuto($BSTR)
 $H = @{ Authorization = "Bearer $Plain"; Accept = "application/octet-stream" }
 # Resolve asset URLs via the Releases API, then:
-Invoke-WebRequest -Headers $H -Uri "<asset-api-url>" -OutFile automasapi-v1.0.0-rc.6.tar.gz
+Invoke-WebRequest -Headers $H -Uri "<asset-api-url>" -OutFile automasapi-v1.0.0.tar.gz
 ```
 
 Transfer to the PBX with PuTTY PSCP:
 
 ```text
-pscp automasapi-v1.0.0-rc.6.tar.gz automasapi-v1.0.0-rc.6.tar.gz.sha256 root@PBX_HOST:/root/automasapi-release/
-pscp automasapi-v1.0.0-rc.6.tar.gz.asc root@PBX_HOST:/root/automasapi-release/
+pscp automasapi-v1.0.0.tar.gz automasapi-v1.0.0.tar.gz.sha256 root@PBX_HOST:/root/automasapi-release/
+pscp automasapi-v1.0.0.tar.gz.asc root@PBX_HOST:/root/automasapi-release/
 ```
 
 Use Pageant for SSH keys. Do not embed tokens in saved sessions or scripts committed to git.
@@ -81,7 +81,7 @@ Use Pageant for SSH keys. Do not embed tokens in saved sessions or scripts commi
 ```bash
 curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" \
   -H "Accept: application/octet-stream" \
-  -o automasapi-v1.0.0-rc.6.tar.gz \
+  -o automasapi-v1.0.0.tar.gz \
   "https://api.github.com/repos/OWNER/REPO/releases/assets/ASSET_ID"
 ```
 
@@ -91,21 +91,21 @@ On the PBX (or workstation), beside the artifacts:
 
 ```bash
 # Extract verify helper from the tarball after a checksum-only check, or ship verify-release.sh with the assets.
-sha256sum -c automasapi-v1.0.0-rc.6.tar.gz.sha256
+sha256sum -c automasapi-v1.0.0.tar.gz.sha256
 
-tar -tzf automasapi-v1.0.0-rc.6.tar.gz | head
-tar -xzf automasapi-v1.0.0-rc.6.tar.gz
-cd automasapi-v1.0.0-rc.6
-bash verify-release.sh ../automasapi-v1.0.0-rc.6.tar.gz
+tar -tzf automasapi-v1.0.0.tar.gz | head
+tar -xzf automasapi-v1.0.0.tar.gz
+cd automasapi-v1.0.0
+bash verify-release.sh ../automasapi-v1.0.0.tar.gz
 # Require signature when .asc + public key are available:
 bash verify-release.sh --require-signature --key keys/automasapi-release-public.asc \
-  ../automasapi-v1.0.0-rc.6.tar.gz
+  ../automasapi-v1.0.0.tar.gz
 ```
 
 ## Fresh installation
 
 ```bash
-cd automasapi-v1.0.0-rc.6
+cd automasapi-v1.0.0
 sudo bash install.sh
 sudo automasapi-ctl health
 ```
@@ -117,13 +117,13 @@ AMI uses existing Issabel `admin` + `amiadminpwd`. See `docs/INSTALL.md`.
 ## Updating existing installations
 
 ```bash
-cd automasapi-v1.0.0-rc.6   # newly extracted package
+cd automasapi-v1.0.0   # newly extracted package
 sudo bash update.sh
-# or: sudo automasapi-ctl update --package /path/to/automasapi-v1.0.0-rc.6
+# or: sudo automasapi-ctl update --package /path/to/automasapi-v1.0.0
 sudo automasapi-ctl health
 ```
 
-Updates preserve `/etc/automasapi/automasapi.conf` (credentials, JWT, IP allowlist, CDR repair), Issabel AMI credentials, API database grants, and PBX dialplan data. Missing CDR keys are appended only when absent. The installer provisions the dedicated CDR maintenance account and approval secret when those values are still empty or placeholders, and never overwrites existing secrets. Application code under `/opt/automasapi` and the public entry are replaced from the package.
+Updates from previous RC packages preserve `/etc/automasapi/automasapi.conf` (credentials, JWT, IP allowlist, CDR repair), Issabel AMI credentials, API database grants, and PBX dialplan data. Missing CDR keys are appended only when absent. The installer provisions the dedicated CDR maintenance account and approval secret when those values are still empty or placeholders, and never overwrites existing secrets. Application code under `/opt/automasapi` and the public entry are replaced from the package. After a successful update, downloaded archives, extracted packages, unused Automas theme overlays, and excess backups are removed automatically.
 
 ## Rollback
 

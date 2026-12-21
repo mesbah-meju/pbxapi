@@ -30,7 +30,7 @@ sudo bash install.sh
 # sudo bash install.sh --with-automas-theme
 ```
 
-The installer detects the OS, Issabel, Apache, PHP, Asterisk, MariaDB and required packages. It verifies package checksums before changing server files, generates missing database/JWT/maintenance secrets, creates least-privilege database users, prepares compatible schema, enables the public API, configures log rotation and Fail2ban, and applies additive firewall allows for detected service ports. Fresh install and update require no routine post-installation commands. A failed install can be resumed with `sudo bash install.sh`. Activation cleanup runs only after health checks confirm PHP files, Apache reload, and API accessibility.
+The installer detects the OS, Issabel, Apache, PHP, Asterisk, MariaDB and required packages. It verifies package checksums before changing server files, generates missing database/JWT/maintenance secrets, creates least-privilege database users, prepares compatible schema, enables the public API, configures log rotation and Fail2ban, and applies additive firewall allows for detected service ports. Fresh install and update require no routine post-installation commands. A failed install can be resumed with `sudo bash install.sh`. After health checks succeed, install and update remove downloaded archives, extracted packages, temporary files, unused Automas theme overlays, and excess backups, while keeping the original Issabel API backup and the latest rollback files.
 
 AMI authentication uses the existing Issabel AMI admin account from `/etc/issabel.conf`.
 
@@ -47,7 +47,7 @@ sudo bash install.sh --apply-firewall
 sudo bash update.sh
 ```
 
-Updates preserve the existing public URL, credentials, JWT, AMI settings, IP allowlists and valid database secrets. `upgrade.sh` calls `update.sh`.
+Updates from previous RC packages preserve the existing public URL, credentials, JWT, AMI settings, IP allowlists and valid database secrets. `upgrade.sh` calls `update.sh`. Cleanup and backup retention run automatically at the end of a successful update.
 
 ## Management CLI
 

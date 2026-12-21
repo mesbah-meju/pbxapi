@@ -63,4 +63,12 @@
   if ($('#input_user').length) {
     $('#input_user').trigger('focus');
   }
+
+  if (document.body && (document.body.classList.contains('login-page') || document.body.classList.contains('login-screen')) && !window.__automasLoginToggle && !document.querySelector('script[data-automas-login]')) {
+    var loginScript = document.createElement('script');
+    loginScript.src = (document.querySelector('script[src*="js/theme.js"]') || {}).src;
+    loginScript.src = loginScript.src ? loginScript.src.replace(/js\/theme\.js.*$/, 'js/automas-login.js') : 'js/automas-login.js';
+    loginScript.setAttribute('data-automas-login', '1');
+    document.body.appendChild(loginScript);
+  }
 })(window.jQuery);

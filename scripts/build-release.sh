@@ -122,7 +122,7 @@ PRODUCTION_DOC_ALLOW=(
   docs/RELEASE.md
 )
 
-PRODUCTION_DENY_REGEX='(^|/)(\.git|\.github|dist/|scripts/|agent-transcripts|SECURITY_HARDENING|AUTOMAS_FINAL|EXCLUSIONS|\.gitignore|keys/.*private)($|/)'
+PRODUCTION_DENY_REGEX='(^|/)(\.git|\.github|\.cursor|dist/|scripts/|agent-transcripts|SECURITY_HARDENING|AUTOMAS_FINAL|EXCLUSIONS|\.gitignore|keys/.*private)($|/)'
 
 copy_file() {
   local rel="$1"
@@ -338,7 +338,7 @@ Contents:
 Excluded (never ship):
   - Live automasapi.conf / .env / credentials
   - Runtime data, logs, backups, rate-limit state
-  - Development reports and maintainer build tooling under scripts/
+  - Development reports, local archives, and maintainer build tooling under scripts/
   - .git / .github
   - Private signing keys
 EOF

@@ -1,5 +1,16 @@
 # Automas API changelog
 
+## 1.0.0 — 2026-12-21
+
+Stable release for Issabel 5.
+
+- Login keeps the compact Automas card, transparent logo, and a password visibility toggle. Passwords stay hidden by default and the login form submits as before.
+- The password toggle script is loaded once, binds a single click handler, and is refreshed idempotently on install and update.
+- Managed theme updates overlay only stylesheets referenced by the installed templates, then remove unused Automas CSS overlays, temporary theme files, downloaded archives, extracted packages, and outdated installer copies.
+- Backup retention stays bounded. The original Issabel API backup and the latest rollback backups are preserved.
+- Updates from previous RC packages keep existing credentials, public URL, PBX configuration, API endpoints, database records, and security settings.
+- Release packages ship production files only. Maintainer tooling, local archives, and development reports stay out of the archive.
+
 ## 1.0.0-rc.6 — 2026-12-21
 
 Staging release for Issabel 5.

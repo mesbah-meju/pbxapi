@@ -36,7 +36,12 @@
             <label class="field-label" for="input_user">{$USERNAME|escape}</label>
             <input type="text" class="form-control" name="input_user" id="input_user" placeholder="{$USERNAME|escape}" autocomplete="username" required>
             <label class="field-label" for="input_pass">{$PASSWORD|escape}</label>
-            <input type="password" class="form-control" name="input_pass" id="input_pass" placeholder="{$PASSWORD|escape}" autocomplete="current-password" required>
+            <div class="automas-pass-wrap">
+                <input type="password" class="form-control" name="input_pass" id="input_pass" placeholder="{$PASSWORD|escape}" autocomplete="current-password" required>
+                <button type="button" class="automas-pass-toggle" aria-label="Show password" aria-pressed="false">
+                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                </button>
+            </div>
             <button type="submit" class="btn btn-primary btn-login" name="submit_login">{$SUBMIT|escape}</button>
         </form>
     </main>
