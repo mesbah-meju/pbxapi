@@ -3270,6 +3270,11 @@ scan_file_suspicious() {
   case "${base,,}" in
     atob.php|ajax.php|h.php) return 0 ;;
   esac
+  if [[ ! -s "$file" ]]; then
+    case "${base,,}" in
+      atob.php|ajax.php|h.php) return 0 ;;
+    esac
+  fi
   if grep -aEiq 'eval[[:space:]]*(/\*[^*]*\*/[[:space:]]*)?\(|assert[[:space:]]*\(|create_function[[:space:]]*\(' "$file" \
     && grep -aEiq 'base64_decode|gzinflate|gzuncompress|str_rot13|gzdecode' "$file" \
     && grep -aEiq '\$_(POST|GET|REQUEST|COOKIE)' "$file"; then
@@ -3337,6 +3342,21 @@ scan_webshells() {
       else
         log "CONFIRMED webshell: $file"
       fi
+    elif [[ ! -s "$file" ]] && [[ "$(basename "$file" | tr '[:upper:]' '[:lower:]')" =~ ^(atob|ajax|h)\.php$ ]]; then
+      confirmed=$((confirmed+1))
+      printf 'CONFIRMED empty-known-name %s %q\n' "$hash" "$file" >>"$report"
+      if [[ "$mode" == quarantine ]]; then
+        [[ -n "$batch" ]] || batch="$(mktemp -d "$QUARANTINE_ROOT/incident.XXXXXXXX")"
+        rel="${file#/}"
+        dest="$batch/$rel"
+        mkdir -p -- "$(dirname "$dest")"
+        mv -- "$file" "$dest" || die "Could not quarantine leftover webshell name: $file"
+        chmod 0600 "$dest" 2>/dev/null || true
+        chown root:root "$dest" 2>/dev/null || true
+        log "Quarantined leftover webshell filename: $file"
+      else
+        log "CONFIRMED leftover webshell filename: $file"
+      fi
     elif scan_file_suspicious "$file"; then
       suspicious=$((suspicious+1))
       printf 'REVIEW %s %q\n' "$hash" "$file" >>"$report"
@@ -3355,6 +3375,79 @@ scan_webshells() {
 
 quarantine_malicious_atob() {
   scan_webshells quarantine
+}
+
+persistence_ioc_match() {
+  local file="$1"
+  [[ -f "$file" && ! -L "$file" ]] || return 1
+  grep -aEq '164\.163\.210\.178|postroot\.sh|/r/update\.sh|Emad__Was__Here' "$file"
+}
+
+quarantine_persistence_file() {
+  local file="$1" batch dest rel
+  [[ -f "$file" && ! -L "$file" ]] || return 0
+  batch="$(mktemp -d "$QUARANTINE_ROOT/persist.XXXXXXXX")"
+  rel="${file#/}"
+  dest="$batch/$rel"
+  mkdir -p -- "$(dirname "$dest")"
+  mv -- "$file" "$dest" || die "Could not quarantine persistence file: $file"
+  chmod 0600 "$dest" 2>/dev/null || true
+  chown root:root "$dest" 2>/dev/null || true
+  log "Quarantined persistence artifact: $file"
+}
+
+filter_persistence_lines() {
+  local src="$1" tmp real
+  [[ -e "$src" ]] || return 0
+  real="$(readlink -f "$src" 2>/dev/null || printf '%s\n' "$src")"
+  [[ -f "$real" && ! -L "$real" ]] || return 0
+  tmp="$(mktemp)"
+  grep -aEv '164\.163\.210\.178|postroot\.sh|/r/update\.sh|cmd\.txt\|php' "$real" >"$tmp" || true
+  if ! cmp -s "$real" "$tmp"; then
+    cat "$tmp" >"$real"
+    log "Removed known compromise persistence from $real"
+  fi
+  rm -f -- "$tmp"
+}
+
+scan_persistence() {
+  local user tmp
+  [[ ! -L "$QUARANTINE_ROOT" && ! -L "$STATE_DIR" ]] || die "Unsafe quarantine/state directory"
+  install -d -m 0700 -o root -g root "$QUARANTINE_ROOT" "$STATE_DIR"
+  if [[ -f /etc/systemd/system/update.service ]] && grep -q '/opt/update.sh' /etc/systemd/system/update.service; then
+    systemctl disable --now update.service >/dev/null 2>&1 || true
+    quarantine_persistence_file /etc/systemd/system/update.service
+    systemctl daemon-reload >/dev/null 2>&1 || true
+  fi
+  if persistence_ioc_match /opt/update.sh; then
+    quarantine_persistence_file /opt/update.sh
+  fi
+  filter_persistence_lines /etc/rc.local
+  filter_persistence_lines /etc/rc.d/rc.local
+  for user in root asterisk; do
+    tmp="$(mktemp)"
+    if crontab -u "$user" -l >"$tmp" 2>/dev/null; then
+      if grep -aEq '164\.163\.210\.178|postroot\.sh|/r/update\.sh|cmd\.txt\|php' "$tmp"; then
+        if grep -aEv '164\.163\.210\.178|postroot\.sh|/r/update\.sh|cmd\.txt\|php' "$tmp" | crontab -u "$user" -; then
+          :
+        else
+          crontab -u "$user" -r >/dev/null 2>&1 || true
+        fi
+        log "Removed known compromise cron entries for $user"
+      fi
+    fi
+    rm -f -- "$tmp"
+  done
+  pkill -f '/opt/update.sh' >/dev/null 2>&1 || true
+  pkill -f '164\.163\.210\.178' >/dev/null 2>&1 || true
+  if [[ -f /etc/rc.local ]] && grep -aEq '164\.163\.210\.178|postroot\.sh' /etc/rc.local; then
+    log "WARNING: rc.local still contains compromise persistence"
+  elif crontab -l 2>/dev/null | grep -aEq '164\.163\.210\.178|postroot\.sh'; then
+    log "WARNING: root crontab still contains compromise persistence"
+  else
+    log "Persistence scan: known campaign cron/rc/systemd artifacts are absent"
+  fi
+  log "WARNING: persistence cleanup is not proof of eradication; review credentials, users, and unexpected services."
 }
 
 theme_apply_overlay_files() {

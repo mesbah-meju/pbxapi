@@ -6,6 +6,7 @@ Final stable release for Issabel 5.
 
 - Install and update manage `/var/www/html/.htaccess` and Apache web-root protections with local HTTP validation and recovery. Existing Apache settings and legitimate Issabel routes are preserved.
 - Content-based malware scanning covers the web root and private API directory, including renamed copies of the previously identified `atob.php`, `ajax.php`, and `h.php` webshells. Only known hashes and campaign signatures are quarantined. Legitimate Issabel modules, ionCube loaders, and installer scripts are not treated as malware, and suspicious files are left in place.
+- Install and update remove known campaign persistence from cron, `rc.local`, and a malicious `/opt/update.sh` service. Empty leftover webshell filenames are quarantined. Persistence cleanup is not treated as proof that a previously compromised server is clean.
 - AMI requests reject injected headers. Originate arguments and applications are validated. Optional approved contexts restrict dialplan routing. Database CLI identifiers are restricted to literal names.
 - Runtime, quarantine, backup, and credential files keep restricted ownership. Fail2ban API bans stay scoped to HTTP(S). Firewall changes remain additive and do not open AMI or disrupt SIP, RTP, WebRTC, or SSH.
 - Application version stays 1.0.2. Fresh installs copy the detected native Issabel theme and then apply Automas CSS, logos, favicon, and the password visibility toggle. Incomplete packaged themes from earlier releases are rebuilt automatically.

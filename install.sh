@@ -210,6 +210,7 @@ activate() {
   config_has_live_placeholders "${CONFIG_ROOT}/automasapi.conf" && die "Placeholders remain in config"
   if [[ "${SECURITY_SCAN_DONE:-0}" != 1 ]]; then
     scan_webshells quarantine
+    scan_persistence
   fi
   apply_security_hardening "$PKG_DIR" "${APPLY_FIREWALL:-0}"
   apply_webroot_hardening
@@ -304,6 +305,8 @@ main() {
     deploy_management_files
     activate
     apply_optional_theme
+    scan_webshells quarantine
+    scan_persistence
     cleanup_after_success
     exit 0
   fi
@@ -315,6 +318,7 @@ main() {
   log "Automas API ${VERSION} on ${OS_ID} ${OS_VERSION_ID}; public ${PUBLIC_URL_PATH}"
   create_dirs
   scan_webshells quarantine
+  scan_persistence
   SECURITY_SCAN_DONE=1
   preserve_original_legacy_backup
   snapshot_legacy_apache_restrictions
@@ -328,6 +332,8 @@ main() {
     apply_install_security_preferences
     activate
     apply_optional_theme
+    scan_webshells quarantine
+    scan_persistence
     cleanup_after_success
     exit 0
   fi
@@ -349,6 +355,7 @@ main() {
   activate
   apply_optional_theme
   scan_webshells quarantine
+  scan_persistence
   cleanup_after_success
 }
 
