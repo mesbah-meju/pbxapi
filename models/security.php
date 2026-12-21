@@ -165,6 +165,7 @@ class security {
         $f3->set('MAX_BODY_SIZE', self::confInt($conf, array('automasapi_max_body_size', 'pbxapimaxbodysize'), self::DEFAULT_MAX_BODY, 1024));
         $f3->set('MAX_UPLOAD_SIZE', self::confInt($conf, array('automasapi_max_upload_size', 'pbxapimaxuploadsize'), self::DEFAULT_MAX_UPLOAD, 1024));
         $f3->set('ALLOW_LEGACY_GET_RENEW', self::confVal($conf, array('automasapi_allow_legacy_get_renew'), '1') !== '0');
+        $f3->set('ORIGINATE_CONTEXTS', self::parseList(self::confVal($conf, array('automasapi_originate_contexts')), array()));
         $f3->set('REQUIRE_HTTPS', self::confVal($conf, array('automasapi_require_https'), '0') === '1');
 
         self::enforceHttps($f3);

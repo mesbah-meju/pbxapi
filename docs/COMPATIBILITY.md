@@ -38,3 +38,7 @@
 ## Public URL
 
 Fresh installs default to `https://PBX_DOMAIN/pbxapi` so existing ERP and CRM clients keep their current base path. An optional `--public-name` may be set only during a fresh install. Updates preserve the installed public URL.
+
+### Web-root and AMI security
+
+Web-root rules deny direct HTTP access to sensitive files, compiled templates, private theme helpers, and directory listings. Legitimate Issabel PHP routes stay available. AMI callers retain the existing endpoint and login flow. Application-mode Originate is limited to basic literal call applications. Optional `automasapi_originate_contexts` restricts requested contexts. Existing `/pbxapi` URLs, AMI credentials, ERP integrations, database records, themes, and trusted IP settings stay unchanged.

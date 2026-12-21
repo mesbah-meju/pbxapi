@@ -4,13 +4,17 @@
 
 Final stable release for Issabel 5.
 
+- Install and update manage `/var/www/html/.htaccess` and Apache web-root protections with local HTTP validation and recovery. Existing Apache settings and legitimate Issabel routes are preserved.
+- Content-based malware scanning covers the web root and private API directory, including renamed copies of the previously identified `atob.php`, `ajax.php`, and `h.php` webshells. Confirmed matches are quarantined outside the web root. Suspicious files are reported and left in place.
+- AMI requests reject injected headers. Originate arguments and applications are validated. Optional approved contexts restrict dialplan routing. Database CLI identifiers are restricted to literal names.
+- Runtime, quarantine, backup, and credential files keep restricted ownership. Fail2ban API bans stay scoped to HTTP(S). Firewall changes remain additive and do not open AMI or disrupt SIP, RTP, WebRTC, or SSH.
 - Application version stays 1.0.2. Fresh installs copy the detected native Issabel theme and then apply Automas CSS, logos, favicon, and the password visibility toggle. Incomplete packaged themes from earlier releases are rebuilt automatically.
 - Login and authenticated templates initialize Automas branding variables in the page itself so company name, product name, logos, and favicon render on both the login screen and the signed-in interface.
 - Fresh installs and updates deploy the full managed image set, including the official login logo, sidebar logo, favicon, and the remaining theme images.
 - The native Issabel Lottie login artwork is replaced with the official Automas logo. Browser titles, login text, dashboard headings, menus, and About dialogs use Automas PBX and Automas Technologies from `/etc/automasapi/theme.conf`.
 - Required Issabel copyright and GPL attribution remain, without promotional Issabel branding. Translation keys, internal identifiers, Issabel source, API contracts, AMI credentials, and PBX data stay unchanged.
 - Theme activation succeeds only after the rendered login page shows the configured branding and the login logo, sidebar logo, and favicon are present and reachable. HTTP 500, a missing login form, or failed branding validation restores the archived native theme. API and PBX services stay in place.
-- Confirmed malicious `atob.php` files are quarantined outside the web root. After a validated Automas activation, unused public themes including `tenant` are removed, and one recoverable native theme is kept outside the web root.
+- After a validated Automas activation, unused public themes including `tenant` are removed, and one recoverable native theme is kept outside the web root. Quarantine is not treated as proof that a previously compromised server is clean.
 - API health checks validate a real PHP route instead of the static landing page. Installer cleanup and backup retention stay automatic.
 
 ## 1.0.1 — 2026-12-21

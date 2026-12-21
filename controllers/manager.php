@@ -195,7 +195,7 @@ class manager extends asmanager {
                 $res = $this->ami->DatabaseGet($family,$key);
                 header('Content-Type: application/json');
                 if($res<>'') {
-                    echo "{\"result\":\"$res\"}";
+                    echo json_encode(array('result' => $res));
 
                 } else {
                     echo "{\"result\":\"\"}";
@@ -399,7 +399,27 @@ class manager extends asmanager {
                 $application = $f3->get('REQUEST.application');
                 $data        = $f3->get('REQUEST.data');
 
-                $res = $this->ami->Originate($channel,$extension,$context,$priority,$timeout,$callerid,$variable,$account,$application,$data);
+                $contexts = (array)$f3->get('ORIGINATE_CONTEXTS');
+                $requestedContexts = array();
+                if (is_string($context) && $context !== '') {
+                    $requestedContexts[] = $context;
+                }
+                if (is_string($channel) && preg_match('~^Local/[^@]+@([^/]+)~i', $channel, $match)) {
+                    $requestedContexts[] = $match[1];
+                }
+                if (is_string($application) && strcasecmp($application, 'Dial') === 0 && is_string($data)) {
+                    foreach (explode('&', explode(',', $data)[0]) as $target) {
+                        if (preg_match('~^Local/[^@]+@([^/]+)~i', $target, $match)) {
+                            $requestedContexts[] = $match[1];
+                        }
+                    }
+                }
+                if ($contexts && array_diff($requestedContexts, $contexts)) {
+                    security::logEvent('authorization_failure', array('reason' => 'originate_context_denied'));
+                    $res = array('Response' => 'Error', 'Message' => 'Originate context is not allowed');
+                } else {
+                    $res = $this->ami->Originate($channel,$extension,$context,$priority,$timeout,$callerid,$variable,$account,$application,$data);
+                }
 
                 header('Content-Type: application/json');
                 if($res['Response']=='Success') {

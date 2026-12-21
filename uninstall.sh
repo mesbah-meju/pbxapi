@@ -20,6 +20,7 @@ log() { mkdir -p "$(dirname "$LOG_FILE")"; echo "[$(date -Is)] $*" >>"$LOG_FILE"
 [[ -f "$UNINSTALL_APPROVAL" ]] || die "Refusing uninstall without ${UNINSTALL_APPROVAL}"
 
 detect_runtime
+prepare_private_state
 resolve_public_name ""
 
 stamp="$(date +%Y%m%d%H%M%S)"

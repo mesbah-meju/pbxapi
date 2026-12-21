@@ -50,6 +50,10 @@ automasapi_jwt_refresh_mult=24
 # Permissions granted on successful login
 automasapi_permissions=read,write,secrets,ami,dialplan,admin,reload
 
+# Optional comma-separated permitted dialplan contexts for API Originate.
+# Empty preserves existing context-based integrations; specify every approved context.
+automasapi_originate_contexts=
+
 # Trusted ERP / e-commerce backend addresses (comma-separated IPv4/IPv6 or CIDR)
 # Manage with: automasapi-ctl trusted-ip list|add|remove|status|enable|disable
 automasapi_allowed_ips=

@@ -17,6 +17,7 @@ log() { mkdir -p "$(dirname "$LOG_FILE")"; echo "[$(date -Is)] $*" >>"$LOG_FILE"
 
 detect_os
 detect_runtime
+prepare_private_state
 resolve_public_name ""
 verify_package_integrity "$PKG_DIR"
 

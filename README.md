@@ -38,6 +38,7 @@ sudo bash update.sh           # existing installation
 sudo automasapi-ctl health
 sudo automasapi-ctl trusted-ip status
 sudo automasapi-ctl security status
+sudo automasapi-ctl security scan
 # optional Issabel theme:
 # sudo bash install.sh --with-automas-theme
 # sudo automasapi-ctl theme status

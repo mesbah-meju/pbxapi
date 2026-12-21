@@ -63,7 +63,8 @@ create_dirs() {
            "$LOG_ROOT" "$BACKUP_ROOT" "$STATE_DIR" "$SHARE_ROOT" \
            "$QUARANTINE_ROOT" "$NATIVE_THEME_STORE"
   chown root:"$WEB_GROUP" "$APP_ROOT" "$PUBLIC_ROOT" "$CONFIG_ROOT"
-  chown "$WEB_USER:$WEB_GROUP" "$RUNTIME_ROOT" "$RUNTIME_ROOT/ratelimit" "$LOG_ROOT"
+  chown root:"$WEB_GROUP" "$RUNTIME_ROOT" "$LOG_ROOT"
+  chown "$WEB_USER:$WEB_GROUP" "$RUNTIME_ROOT/ratelimit"
   chown root:root "$BACKUP_ROOT" "$STATE_DIR" "$QUARANTINE_ROOT" "${RUNTIME_ROOT}/themes" "$NATIVE_THEME_STORE"
   chmod 0755 "$APP_ROOT" "$PUBLIC_ROOT"
   chmod 0750 "$CONFIG_ROOT" "$RUNTIME_ROOT" "$LOG_ROOT"
@@ -176,11 +177,13 @@ apply_permissions() {
   chown -R root:"$WEB_GROUP" "$CONFIG_ROOT"
   chmod 0750 "$CONFIG_ROOT"
   find "$CONFIG_ROOT" -type f -exec chmod 0640 {} \;
-  chown -R "$WEB_USER:$WEB_GROUP" "$RUNTIME_ROOT/ratelimit" "$LOG_ROOT"
-  chmod 0750 "$RUNTIME_ROOT/ratelimit" "$LOG_ROOT"
-  chown root:root "$STATE_DIR" "$BACKUP_ROOT"
-  chmod 0700 "$STATE_DIR" "$BACKUP_ROOT"
+  chown root:"$WEB_GROUP" "$RUNTIME_ROOT" "$LOG_ROOT"
+  chown -R "$WEB_USER:$WEB_GROUP" "$RUNTIME_ROOT/ratelimit"
+  chmod 0750 "$RUNTIME_ROOT" "$RUNTIME_ROOT/ratelimit" "$LOG_ROOT"
+  chown root:root "$STATE_DIR" "$BACKUP_ROOT" "$QUARANTINE_ROOT"
+  chmod 0700 "$STATE_DIR" "$BACKUP_ROOT" "$QUARANTINE_ROOT"
   printf '%s\n' '<FilesMatch "\.php$">' '  Require all denied' '</FilesMatch>' >"${RUNTIME_ROOT}/.htaccess" || true
+  protect_credential_files
   apply_selinux
 }
 
@@ -205,7 +208,11 @@ activate() {
   resolve_public_name ""
   [[ -f "${CONFIG_ROOT}/automasapi.conf" ]] || die "Missing config"
   config_has_live_placeholders "${CONFIG_ROOT}/automasapi.conf" && die "Placeholders remain in config"
+  if [[ "${SECURITY_SCAN_DONE:-0}" != 1 ]]; then
+    scan_webshells quarantine
+  fi
   apply_security_hardening "$PKG_DIR" "${APPLY_FIREWALL:-0}"
+  apply_webroot_hardening
   if ! is_activated; then
     write_apache_conf 1
     apache_reload
@@ -216,7 +223,14 @@ activate() {
   if ! run_health_checks 1; then
     write_apache_conf 1
     apache_reload || true
+    if [[ -f "${STATE_DIR}/webroot-recovery-dir" ]]; then
+      restore_webroot_hardening "$(tr -d '[:space:]' <"${STATE_DIR}/webroot-recovery-dir")"
+    fi
     die "Health checks failed; API was not activated"
+  fi
+  if [[ -f "${STATE_DIR}/webroot-recovery-dir" ]]; then
+    rm -rf -- "$(tr -d '[:space:]' <"${STATE_DIR}/webroot-recovery-dir")"
+    rm -f -- "${STATE_DIR}/webroot-recovery-dir"
   fi
   mark_step activated
   log "Activated at https://<PBX_DOMAIN>${PUBLIC_URL_PATH}"
@@ -271,6 +285,9 @@ main() {
     esac
   done
 
+  detect_os
+  detect_runtime
+  prepare_private_state
   acquire_lock
   trap on_fail ERR
 
@@ -286,7 +303,6 @@ main() {
     install_files_ready || die "Activation resume requires a completed deployment. Re-run install.sh to resume the install."
     deploy_management_files
     activate
-    quarantine_malicious_atob
     apply_optional_theme
     cleanup_after_success
     exit 0
@@ -298,6 +314,8 @@ main() {
 
   log "Automas API ${VERSION} on ${OS_ID} ${OS_VERSION_ID}; public ${PUBLIC_URL_PATH}"
   create_dirs
+  scan_webshells quarantine
+  SECURITY_SCAN_DONE=1
   preserve_original_legacy_backup
   snapshot_legacy_apache_restrictions
 
@@ -309,7 +327,6 @@ main() {
     migrate_apache_api_restrictions "${MIGRATE_APACHE_IPS:-0}"
     apply_install_security_preferences
     activate
-    quarantine_malicious_atob
     apply_optional_theme
     cleanup_after_success
     exit 0
@@ -330,8 +347,8 @@ main() {
   mark_step perms
   apply_install_security_preferences
   activate
-  quarantine_malicious_atob
   apply_optional_theme
+  scan_webshells quarantine
   cleanup_after_success
 }
 

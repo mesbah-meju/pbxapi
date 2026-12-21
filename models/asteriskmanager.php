@@ -43,9 +43,75 @@ class asteriskmanager
         if(!isset($this->config['asmanager']['secret'])) $this->config['asmanager']['secret'] = '';
     }
 
+    private function unsafeRequest() {
+        if (class_exists('security', false)) {
+            security::logEvent('authorization_failure', array('reason' => 'unsafe_ami_input'));
+        }
+        return array('Response' => 'Error', 'Message' => 'Invalid or unsafe AMI request');
+    }
+
+    private function amiHeaderSafe($name, $value) {
+        if (!is_string($name) || !preg_match('/^[A-Za-z][A-Za-z0-9_-]*$/', $name)) {
+            return false;
+        }
+        if (strcasecmp($name, 'Action') === 0) {
+            return false;
+        }
+        if ($value !== null && !is_scalar($value)) {
+            return false;
+        }
+        return !preg_match('/[\x00-\x1f\x7f]/', (string)$value);
+    }
+
+    // Literal telephony channels only. Local channels may use the usual /n and /j flags.
+    private function safeCallChannel($channel) {
+        return is_string($channel)
+            && preg_match('~^(?:(?:PJSIP|SIP|IAX2|DAHDI)/[A-Za-z0-9_+*#.@:-]+(?:/[A-Za-z0-9_+*#.@:-]+)?|Local/[A-Za-z0-9_+*#.-]+@[A-Za-z0-9_.-]+(?:/[njmb]+)?)$~i', $channel);
+    }
+
+    private function safeOriginateData($application, $data) {
+        switch (strtolower($application)) {
+        case 'dial':
+            $parts = explode(',', $data);
+            if (count($parts) > 2 || (isset($parts[1]) && !preg_match('/^[0-9]{1,5}$/', $parts[1]))) {
+                return false;
+            }
+            foreach (explode('&', $parts[0]) as $target) {
+                if (!$this->safeCallChannel($target)) {
+                    return false;
+                }
+            }
+            return true;
+        case 'playback':
+            return preg_match('~^[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*(?:&[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*)*$~', $data)
+                && strpos($data, '..') === false;
+        case 'wait':
+        case 'busy':
+        case 'congestion':
+            return $data === '' || preg_match('/^[0-9]{1,5}(?:\.[0-9]{1,3})?$/', $data);
+        case 'answer':
+        case 'hangup':
+        case 'ringing':
+        case 'echo':
+            return $data === '' || (strtolower($application) === 'hangup' && preg_match('/^[0-9]{1,3}$/', $data));
+        default:
+            return false;
+        }
+    }
+
+    private function safeDbToken($value) {
+        return is_scalar($value) && preg_match('~^[A-Za-z0-9_./+*#:@ -]*$~', (string)$value);
+    }
+
     function send_request($action, $parameters=array(), $wait_response=1) {
+        if (!is_string($action) || !preg_match('/^[A-Za-z][A-Za-z0-9_-]*$/', $action) || !is_array($parameters)) {
+            return $this->unsafeRequest();
+        }
         $req = "Action: $action\r\n";
         foreach($parameters as $var=>$val) {
+            if (!$this->amiHeaderSafe($var, $val)) {
+                return $this->unsafeRequest();
+            }
             $req .= "$var: $val\r\n";
         }
         $req .= "\r\n";
@@ -179,7 +245,7 @@ class asteriskmanager
         // login
         $res = $this->send_request('login', array('Username'=>$username, 'Secret'=>$secret, 'Events'=>$events));
         if($res['Response']=='Error') {
-            $errors[]=array('status'=>'500','source'=>'Asterisk Manager','detail'=>$res['Message'],'verbose'=>"$server,$username,$secret");
+            $errors[]=array('status'=>'500','source'=>'Asterisk Manager','detail'=>$res['Message']);
             return false;
         }
 
@@ -192,6 +258,10 @@ class asteriskmanager
     }
 
     function Command($command) {
+        if (!is_string($command) || $command === '' || strlen($command) > 512
+            || preg_match('/[\x00-\x1f\x7f]/', $command)) {
+            return $this->unsafeRequest();
+        }
         return $this->send_request('Command', array('Command'=>$command));
     }
 
@@ -204,6 +274,10 @@ class asteriskmanager
     }
 
     function GetVar($channel, $variable) {
+        // AMI GetVar may evaluate dialplan functions; only literal variables.
+        if (!is_string($variable) || !preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $variable)) {
+            return $this->unsafeRequest();
+        }
         return $this->send_request('GetVar', array('Channel'=>$channel, 'Variable'=>$variable));
     }
 
@@ -216,6 +290,13 @@ class asteriskmanager
     }
 
     function Hangup($channel,$cause='') {
+        if ($channel !== '' && $channel !== null && (!is_string($channel)
+            || !preg_match('/^[A-Za-z0-9_\/@.:*+-]+$/', $channel))) {
+            return $this->unsafeRequest();
+        }
+        if ($cause !== '' && $cause !== null && !preg_match('/^[0-9]{1,3}$/', (string)$cause)) {
+            return $this->unsafeRequest();
+        }
         return $this->send_request('Hangup', array('Channel'=>$channel,'Cause'=>$cause));
     }
 
@@ -228,12 +309,36 @@ class asteriskmanager
     }
 
     function Monitor($channel, $file) {
+        if (($channel !== '' && $channel !== null && (!is_string($channel)
+                || !preg_match('/^[A-Za-z0-9_\/@.:*+-]+$/', $channel)))
+            || ($file !== '' && $file !== null && (!is_string($file)
+                || strpos($file, '..') !== false
+                || !preg_match('/^[A-Za-z0-9_.\/-]+$/', $file)))) {
+            return $this->unsafeRequest();
+        }
         return $this->send_request('Monitor', array('Channel'=>$channel, 'File'=>$file));
     }
 
     function UserEvent($event, $headers) {
+        if (!is_array($headers) || (!is_string($event) && !is_numeric($event))) {
+            return $this->unsafeRequest();
+        }
+        if (!preg_match('/^[A-Za-z][A-Za-z0-9_-]*$/', (string)$event)) {
+            return $this->unsafeRequest();
+        }
+        $clean = array();
+        foreach ($headers as $key => $value) {
+            $name = (string)$key;
+            if (in_array(strtolower($name), array('action', 'userevent', 'actionid', 'event'), true)) {
+                continue;
+            }
+            if (!preg_match('/^[A-Za-z][A-Za-z0-9_-]*$/', $name) || (!is_scalar($value) && $value !== null)) {
+                continue;
+            }
+            $clean[$name] = $value;
+        }
         $eventheader['UserEvent']=$event;
-        $finalheaders = array_merge($eventheader,$headers);
+        $finalheaders = array_merge($eventheader, $clean);
         return $this->send_request('UserEvent', $finalheaders, $this->waits_for_response);
     }
 
@@ -255,6 +360,37 @@ class asteriskmanager
 
     function Originate($channel, $exten, $context, $priority, $timeout, $callerid, $variable, $account, $application, $data)
     {
+        foreach (array($channel, $exten, $context, $priority, $timeout, $callerid, $variable, $account, $application, $data) as $value) {
+            if (($value !== null && !is_scalar($value)) || strlen((string)$value) > 4096
+                || preg_match('/[\x00-\x1f\x7f]/', (string)$value)
+                || strpos((string)$value, '$') !== false) {
+                return $this->unsafeRequest();
+            }
+        }
+        if (!$this->safeCallChannel($channel)
+            || ($exten !== null && $exten !== '' && !preg_match('/^[A-Za-z0-9_+*#.-]+$/', (string)$exten))
+            || ($context !== null && $context !== '' && !preg_match('/^[A-Za-z0-9_.-]+$/', (string)$context))
+            || ($priority !== null && $priority !== '' && !preg_match('/^[1-9][0-9]{0,5}$/', (string)$priority))
+            || ($timeout !== null && $timeout !== '' && !preg_match('/^[0-9]{1,9}$/', (string)$timeout))) {
+            return $this->unsafeRequest();
+        }
+
+        if ((string)$application !== '') {
+            if (!$this->safeOriginateData((string)$application, (string)$data)) {
+                return $this->unsafeRequest();
+            }
+        } elseif ((string)$exten === '' || (string)$context === '' || (string)$data !== '') {
+            return $this->unsafeRequest();
+        }
+
+        if ((string)$variable !== '') {
+            foreach (preg_split('/[,|]/', (string)$variable) as $assignment) {
+                if (!preg_match('/^[A-Za-z_][A-Za-z0-9_]*=/', $assignment) || strpbrk($assignment, '(){}[];\\') !== false) {
+                    return $this->unsafeRequest();
+                }
+            }
+        }
+
         $parameters = array();
         if($channel) $parameters['Channel'] = $channel;
         if($exten) $parameters['Exten'] = $exten;
@@ -324,6 +460,12 @@ class asteriskmanager
     }
 
     function DatabaseShow($family='') {
+        if ($family === null) {
+            $family = '';
+        }
+        if (!$this->safeDbToken($family)) {
+            return array();
+        }
         $r = $this->command("database show $family");
 
         $data = explode("\n",$r["data"]);
@@ -343,6 +485,9 @@ class asteriskmanager
     }
 
     function DatabaseGet($family, $key) {
+        if (!$this->safeDbToken($family) || !$this->safeDbToken($key)) {
+            return false;
+        }
         $r = $this->command("database get ".str_replace(" ","/",$family)." ".str_replace(" ","/",$key));
         $data = strpos($r["data"],"Value:");
         if ($data !== false) {
@@ -353,23 +498,31 @@ class asteriskmanager
     }
 
     function DatabasePut($family, $key, $value) {
+        if (!$this->safeDbToken($family) || !$this->safeDbToken($key) || !is_scalar($value)
+            || preg_match('/[\x00-\x1f\x7f"\\\\]/', (string)$value)) {
+            return false;
+        }
         $command = "database put ".str_replace(" ","/",$family)." ".str_replace(" ","/",$key)." \"".$value."\"";
         $r = $this->command($command);
         if(preg_match("/Updated database successfully/",$r['data'])) { return true; } else { return false;  }
     }
 
     function DatabaseDel($family, $key) {
+        if (!$this->safeDbToken($family) || !$this->safeDbToken($key)) {
+            return false;
+        }
         $command = "database del ".str_replace(" ","/",$family)." ".str_replace(" ","/",$key);
         $r = $this->command($command);
-        if(preg_match("/Database entry removed/",$r['data'])) { return true; } else { return false;  }
-        return true;
+        return isset($r['data']) && preg_match("/Database entry removed/", $r['data']) === 1;
     }
 
     function DatabaseDelTree($family) {
+        if (!$this->safeDbToken($family)) {
+            return false;
+        }
         $command = "database deltree ".str_replace(" ","/",$family);
         $r = $this->command($command);
-        if(preg_match("/database entries removed/",$r['data'])) { return true; } else { return false;  }
-        return true;
+        return isset($r['data']) && preg_match("/database entries removed/", $r['data']) === 1;
     }
 
     function log($message, $level=1) {

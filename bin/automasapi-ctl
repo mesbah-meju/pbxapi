@@ -59,7 +59,7 @@ Usage: automasapi-ctl <command> [options]
 
   trusted-ip list|add|remove|status|enable|disable [addresses...]
   https enable|disable|status
-  security status
+  security status|scan
   firewall status
   theme install|update|status|restore|cleanup [--confirm]
 EOF
@@ -231,7 +231,16 @@ cmd_security() {
   require_lib
   case "$action" in
     status) security_status ;;
-    *) die "Usage: automasapi-ctl security status" ;;
+    scan)
+      need_root
+      shift || true
+      case "${1:-}" in
+        "") scan_webshells report ;;
+        --quarantine) scan_webshells quarantine ;;
+        *) die "Usage: automasapi-ctl security scan [--quarantine]" ;;
+      esac
+      ;;
+    *) die "Usage: automasapi-ctl security status|scan [--quarantine]" ;;
   esac
 }
 

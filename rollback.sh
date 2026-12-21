@@ -54,6 +54,7 @@ done
 
 [[ "$(id -u)" -eq 0 ]] || die "Run as root"
 detect_runtime
+if declare -F prepare_private_state >/dev/null; then prepare_private_state; fi
 resolve_public_name ""
 
 if [[ "$LIST" -eq 1 ]]; then

@@ -413,6 +413,7 @@ ensure_missing_config_keys() {
   append_config_key_if_missing "automasapi_cdr_maint_db_user" "automasapi_cdr_maint_db_user=automasapi_maint"
   append_config_key_if_missing "automasapi_cdr_maint_db_pass" "automasapi_cdr_maint_db_pass="
   append_config_key_if_missing "automasapi_cdr_repair_approval_token" "automasapi_cdr_repair_approval_token="
+  append_config_key_if_missing "automasapi_originate_contexts" "automasapi_originate_contexts="
   append_config_key_if_missing "automasapi_require_https" "automasapi_require_https=0"
   append_config_key_if_missing "automasapi_allowed_ips" "automasapi_allowed_ips="
   if ! grep -Eq '^[[:space:]]*automasapi_ip_filter=' "$conf"; then
@@ -606,6 +607,10 @@ write_backup() {
   backup_path_if_present "$dest" "$CONFIG_ROOT" "etc-automasapi.tgz"
   backup_path_if_present "$dest" "$LEGACY_API" "pbxapi.tgz"
   backup_path_if_present "$dest" "$APACHE_CONF" "apache-automasapi.conf.tgz"
+  backup_path_if_present "$dest" "/var/www/html/.htaccess" "html-root.htaccess.tgz"
+  if [[ -n "${APACHE_CONF_DIR:-}" ]]; then
+    backup_path_if_present "$dest" "${APACHE_CONF_DIR}/zz-automasapi-webroot.conf" "apache-webroot.conf.tgz"
+  fi
   backup_path_if_present "$dest" "/etc/fail2ban/jail.d/automasapi.local" "fail2ban-jail.tgz"
   backup_path_if_present "$dest" "/etc/logrotate.d/automasapi" "logrotate.tgz"
   if [[ -d /var/www/html/automasapi && "$PUBLIC_ROOT" != "/var/www/html/automasapi" ]]; then
@@ -1074,6 +1079,20 @@ run_health_checks() {
   else
     echo "INFO  activation pending"
   fi
+  if [[ -f /var/www/html/.htaccess ]] && grep -Fq '# BEGIN AUTOMAS WEBROOT SECURITY' /var/www/html/.htaccess; then
+    check "webroot htaccess" 1
+  elif is_activated || [[ "$require_http" == "1" ]]; then
+    check "webroot htaccess" 0
+  else
+    echo "INFO  webroot htaccess pending"
+  fi
+  if [[ -n "${APACHE_CONF_DIR:-}" && -f "${APACHE_CONF_DIR}/zz-automasapi-webroot.conf" ]]; then
+    check "webroot apache rules" 1
+  elif is_activated || [[ "$require_http" == "1" ]]; then
+    check "webroot apache rules" 0
+  else
+    echo "INFO  webroot apache rules pending"
+  fi
   echo "URL   https://<PBX_DOMAIN>${PUBLIC_URL_PATH}"
   return "$fail"
 }
@@ -1290,6 +1309,9 @@ apply_firewall_hardening() {
     firewall-cmd --reload >/dev/null 2>&1 || true
   fi
   log "Additive firewall allows applied for detected SSH/HTTP/HTTPS/SIP/RTP/WebRTC ports"
+  if command -v ss >/dev/null 2>&1 && ss -lnt 2>/dev/null | grep -Eq '[:.]5038[[:space:]]'; then
+    log "AMI port 5038 remains a local administrative service and is not opened by the installer"
+  fi
 }
 
 install_fail2ban_if_needed() {
@@ -1324,6 +1346,23 @@ configure_fail2ban() {
     cp -a "$jail_src" /etc/fail2ban/jail.d/automasapi.local
   fi
   sed -i "s#^logpath[[:space:]]*=.*#logpath  = ${LOG_ROOT}/security.log#" /etc/fail2ban/jail.d/automasapi.local
+  local jail=/etc/fail2ban/jail.d/automasapi.local action="" ports
+  # Scope stock API bans to HTTP(S). Leave a customized action unchanged.
+  if grep -Eq '^action[[:space:]]*=[[:space:]]*(%\(action_\)s|[a-z0-9-]+-multiport\[name=automasapi,.*)[[:space:]]*$' "$jail"; then
+    case "$(detect_firewall_backend)" in
+      firewalld) action=firewallcmd-multiport ;;
+      iptables) action=iptables-multiport ;;
+      nftables) action=nftables-multiport ;;
+    esac
+    ports="$(detect_http_ports | grep -E '^[0-9]+$' | paste -sd, -)" || ports=""
+    if [[ -n "$action" && -f "/etc/fail2ban/action.d/${action}.conf" && -n "$ports" ]]; then
+      sed -i -E "s|^action[[:space:]]*=.*|action = ${action}[name=automasapi, port=\"${ports}\", protocol=tcp]|" "$jail"
+    else
+      log "WARNING: HTTP-only Fail2ban action unavailable; keeping the existing API jail action"
+    fi
+  else
+    log "Existing customized Fail2ban action preserved; verify that it bans HTTP(S) only"
+  fi
 
   if command -v fail2ban-client >/dev/null 2>&1; then
     if fail2ban-client ping >/dev/null 2>&1; then
@@ -1350,22 +1389,60 @@ configure_logrotate() {
     echo "    compress"
     echo "    delaycompress"
     echo "    copytruncate"
-    echo "    create 0640 ${WEB_USER} ${WEB_GROUP}"
+    echo "    create 0640 root ${WEB_GROUP}"
     echo "}"
   } >/etc/logrotate.d/automasapi
   chmod 0644 /etc/logrotate.d/automasapi
 }
 
-protect_runtime_state() {
-  mkdir -p "$STATE_DIR" "$BACKUP_ROOT" "$RUNTIME_ROOT/ratelimit" "$LOG_ROOT"
-  chown root:root "$STATE_DIR" "$BACKUP_ROOT"
-  chmod 0700 "$STATE_DIR" "$BACKUP_ROOT"
-  chown "$WEB_USER:$WEB_GROUP" "$RUNTIME_ROOT" "$RUNTIME_ROOT/ratelimit" "$LOG_ROOT"
-  chmod 0750 "$RUNTIME_ROOT" "$RUNTIME_ROOT/ratelimit" "$LOG_ROOT"
+prepare_private_state() {
+  local path file
+  for path in "$RUNTIME_ROOT" "$STATE_DIR" "$BACKUP_ROOT" "$LOG_ROOT" "$SHARE_ROOT" "$CONFIG_ROOT" "$APP_ROOT" "$QUARANTINE_ROOT"; do
+    [[ ! -L "$path" && ( ! -e "$path" || -d "$path" ) ]] || die "Unsafe installer path: $path"
+  done
+  mkdir -p "$RUNTIME_ROOT" "$STATE_DIR" "$BACKUP_ROOT" "$LOG_ROOT" "$QUARANTINE_ROOT" "$RUNTIME_ROOT/ratelimit"
+  chown root:"$WEB_GROUP" "$RUNTIME_ROOT" "$LOG_ROOT"
+  chmod 0750 "$RUNTIME_ROOT" "$LOG_ROOT"
+  chown root:root "$STATE_DIR" "$BACKUP_ROOT" "$QUARANTINE_ROOT"
+  chmod 0700 "$STATE_DIR" "$BACKUP_ROOT" "$QUARANTINE_ROOT"
+  chown "$WEB_USER:$WEB_GROUP" "$RUNTIME_ROOT/ratelimit"
+  chmod 0750 "$RUNTIME_ROOT/ratelimit"
+  for file in "$LOG_ROOT/"*.log; do
+    [[ -e "$file" || -L "$file" ]] || continue
+    [[ -f "$file" && ! -L "$file" ]] || die "Unsafe log file: $file"
+    if [[ "$file" == "$LOG_ROOT/security.log" ]]; then
+      chown "$WEB_USER:$WEB_GROUP" "$file"
+    else
+      chown root:"$WEB_GROUP" "$file"
+    fi
+    chmod 0640 "$file"
+  done
+  if [[ ! -e "$LOG_ROOT/security.log" ]]; then
+    install -m 0640 -o "$WEB_USER" -g "$WEB_GROUP" /dev/null "$LOG_ROOT/security.log"
+  fi
+}
+
+protect_credential_files() {
+  local file
+  for file in /etc/issabel.conf /etc/amportal.conf "${CONFIG_ROOT}/automasapi.conf" "${CONFIG_ROOT}/theme.conf"; do
+    [[ -f "$file" && ! -L "$file" ]] || continue
+    chmod o-rwx "$file" 2>/dev/null || true
+  done
   if [[ -f "${CONFIG_ROOT}/automasapi.conf" ]]; then
     chown root:"$WEB_GROUP" "${CONFIG_ROOT}/automasapi.conf"
     chmod 0640 "${CONFIG_ROOT}/automasapi.conf"
   fi
+}
+
+protect_runtime_state() {
+  prepare_private_state
+  mkdir -p "$STATE_DIR" "$BACKUP_ROOT" "$RUNTIME_ROOT/ratelimit" "$LOG_ROOT"
+  chown root:root "$STATE_DIR" "$BACKUP_ROOT"
+  chmod 0700 "$STATE_DIR" "$BACKUP_ROOT"
+  chown root:"$WEB_GROUP" "$RUNTIME_ROOT" "$LOG_ROOT"
+  chown "$WEB_USER:$WEB_GROUP" "$RUNTIME_ROOT/ratelimit"
+  chmod 0750 "$RUNTIME_ROOT" "$RUNTIME_ROOT/ratelimit" "$LOG_ROOT"
+  protect_credential_files
   if [[ -f "${LOG_ROOT}/security.log" ]]; then
     chown "$WEB_USER:$WEB_GROUP" "${LOG_ROOT}/security.log"
     chmod 0640 "${LOG_ROOT}/security.log"
@@ -1672,6 +1749,13 @@ security_status() {
   https_status
   echo "fail2ban:       $([[ -f /etc/fail2ban/jail.d/automasapi.local ]] && echo configured || echo absent)"
   echo "config:         ${CONFIG_ROOT}/automasapi.conf"
+  local contexts
+  contexts="$(read_config_value automasapi_originate_contexts)"
+  echo "originate contexts: ${contexts:-unrestricted (existing dialplan compatibility)}"
+  echo "webroot:        $([[ -n "${APACHE_CONF_DIR:-}" && -f "${APACHE_CONF_DIR}/zz-automasapi-webroot.conf" && -f "$STATE_DIR/webroot-security-verified" ]] && echo 'verified at installation' || echo 'not verified')"
+  if [[ -r "$STATE_DIR/webshell-scan.latest" ]]; then
+    echo "last scan:      $(tail -n 1 "$STATE_DIR/webshell-scan.latest")"
+  fi
 }
 
 firewall_status() {
@@ -1690,6 +1774,10 @@ firewall_status() {
   echo "api_ip_filter:  Apache/PHP only"
   echo "ami_port:       not opened automatically"
   echo "policy:         additive allows only; existing SIP/RTP/AMI/WebRTC/SSH rules are preserved"
+  if command -v ss >/dev/null 2>&1; then
+    echo "listeners:"
+    ss -lntup 2>/dev/null | awk 'NR==1 || /:22 |:5038 |:80 |:443 |:5060 |:5061 |:8088 |:8089 / {print "  "$0}'
+  fi
 }
 
 apache_conflict_approval_file() {
@@ -2955,52 +3043,318 @@ theme_finalize_activation() {
   theme_retire_unused_public_themes
 }
 
-atob_file_confirmed_malicious() {
-  local file="$1" sample
-  [[ -f "$file" && ! -L "$file" ]] || return 1
-  sample="$(mktemp)"
-  head -c 524288 "$file" >"$sample" 2>/dev/null || true
-  if grep -aEiq 'FilesMan|c99shell|WSO |b374k|r57shell|212\.83\.160\.70' "$sample"; then
-    rm -f "$sample"
+# Narrow web-root rules: no blanket PHP deny, no auth override, existing directives kept.
+webroot_rules() {
+  cat <<'RULES'
+Options -Indexes
+<FilesMatch "(?i)(^\.|\.(tpl|sql|sqlite3?|db|bak|old|orig|save|swp|log|ini|env|pem|key|sh)(~)?$|~$)">
+    Require all denied
+</FilesMatch>
+RULES
+}
+
+webroot_http_code() {
+  http_status "$1"
+}
+
+webroot_reload() {
+  if command -v apachectl >/dev/null 2>&1; then
+    apachectl configtest >/dev/null || return 1
+  elif [[ -n "$APACHE_BIN" ]]; then
+    "$APACHE_BIN" -t >/dev/null || return 1
+  else
+    return 1
+  fi
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl reload "$APACHE_SERVICE" >/dev/null 2>&1 && return 0
+    systemctl reload httpd >/dev/null 2>&1 && return 0
+    systemctl reload apache2 >/dev/null 2>&1 && return 0
+  fi
+  if command -v apachectl >/dev/null 2>&1; then
+    apachectl graceful >/dev/null || return 1
     return 0
   fi
-  if grep -aEiq 'eval[[:space:]]*\(|assert[[:space:]]*\(|create_function[[:space:]]*\(' "$sample" \
-    && grep -aEiq 'base64_decode|gzinflate|gzuncompress|str_rot13|gzdecode|\$_(POST|GET|REQUEST|COOKIE)' "$sample"; then
-    rm -f "$sample"
-    return 0
-  fi
-  if grep -aEiq '\$_(POST|GET|REQUEST|COOKIE)' "$sample" \
-    && grep -aEiq 'shell_exec|passthru|proc_open|system[[:space:]]*\(|exec[[:space:]]*\(|popen[[:space:]]*\(' "$sample"; then
-    rm -f "$sample"
-    return 0
-  fi
-  rm -f "$sample"
   return 1
 }
 
-quarantine_malicious_atob() {
-  local root file stamp dest rel
-  mkdir -p "$QUARANTINE_ROOT" "$LOG_ROOT"
-  chmod 0700 "$QUARANTINE_ROOT" 2>/dev/null || true
-  chown root:root "$QUARANTINE_ROOT" 2>/dev/null || true
-  stamp="$(date +%Y%m%d%H%M%S)"
-  for root in /var/www/html /var/www; do
-    [[ -d "$root" ]] || continue
-    while IFS= read -r -d '' file; do
-      if atob_file_confirmed_malicious "$file"; then
+webroot_verify() {
+  local origin="$1" probe="$2" old_gui="$3" code file api_code
+  code="$(webroot_http_code "$origin/index.php")"
+  [[ "$code" =~ ^[23][0-9][0-9]$ || ( "$code" == "$old_gui" && "$code" =~ ^40[13]$ ) ]] || return 1
+  code="$(webroot_http_code "$origin/$probe/test.css")"
+  [[ "$code" == 200 ]] || return 1
+  for file in "$probe/" "$probe/private.tpl" "$probe/private.sql"; do
+    code="$(webroot_http_code "$origin/$file")"
+    [[ "$code" == 403 || "$code" == 404 ]] || return 1
+  done
+  if [[ -n "${PUBLIC_URL_PATH:-}" ]]; then
+    api_code="$(webroot_http_code "$origin${PUBLIC_URL_PATH}/authenticate")"
+    [[ "$api_code" == 200 || "$api_code" == 401 || "$api_code" == 405 ]] || return 1
+  fi
+  return 0
+}
+
+restore_webroot_hardening() {
+  local work="$1" ht conf
+  ht="/var/www/html/.htaccess"
+  conf="${APACHE_CONF_DIR}/zz-automasapi-webroot.conf"
+  if [[ -f "$work/htaccess" ]]; then
+    cp -p "$work/htaccess" "$ht"
+  else
+    rm -f -- "$ht"
+  fi
+  if [[ -f "$work/apache.conf" ]]; then
+    cp -p "$work/apache.conf" "$conf"
+  else
+    rm -f -- "$conf"
+    if [[ "$APACHE_CONF_DIR" == /etc/apache2/conf-available ]]; then
+      a2disconf zz-automasapi-webroot >/dev/null 2>&1 || true
+    fi
+  fi
+  if command -v restorecon >/dev/null 2>&1; then
+    restorecon "$ht" "$conf" >/dev/null 2>&1 || true
+  fi
+  webroot_reload || log "ERROR: Apache recovery reload failed; inspect existing Apache configuration"
+}
+
+apply_webroot_hardening() {
+  local root=/var/www/html ht conf work tmp probe origin code
+  local -a origins=() baseline=()
+  ht="$root/.htaccess"
+  [[ -n "$APACHE_CONF_DIR" ]] || detect_runtime
+  conf="$APACHE_CONF_DIR/zz-automasapi-webroot.conf"
+  [[ -d "$root" && ! -L "$root" && -n "$APACHE_CONF_DIR" && -n "$APACHE_BIN" ]] || die "Unable to detect Issabel web root/Apache"
+  [[ ! -L "$ht" && ! -L "$conf" ]] || die "Refusing to replace symlinked web-root security configuration"
+  [[ ! -e "$ht" || -f "$ht" ]] || die "Invalid web-root .htaccess"
+  [[ ! -e "$conf" || -f "$conf" ]] || die "Invalid managed Apache configuration"
+  work="$(mktemp -d "$STATE_DIR/webroot.XXXXXX")"
+  [[ ! -f "$ht" ]] || cp -p "$ht" "$work/htaccess"
+  [[ ! -f "$conf" ]] || cp -p "$conf" "$work/apache.conf"
+  if [[ -f "$conf" ]] && ! grep -Fxq '# Automas managed webroot security' "$conf"; then
+    rm -rf -- "$work"
+    die "Existing unmanaged $conf; web-root rules not changed"
+  fi
+  probe="$(mktemp -d "$root/automas-health.XXXXXXXX")"
+  chmod 0755 "$probe"
+  printf '/* Automas security probe */\n' >"$probe/test.css"
+  printf 'harmless test\n' >"$probe/private.tpl"
+  printf 'harmless test\n' >"$probe/private.sql"
+  chmod 0644 "$probe/"*
+  if command -v restorecon >/dev/null 2>&1; then restorecon -R "$probe" >/dev/null 2>&1 || true; fi
+  for origin in http://127.0.0.1 https://127.0.0.1; do
+    code="$(webroot_http_code "$origin/${probe##*/}/test.css")"
+    if [[ "$code" == 200 ]]; then
+      origins+=("$origin")
+      baseline+=("$(webroot_http_code "$origin/index.php")")
+    fi
+  done
+  if [[ "${#origins[@]}" -eq 0 ]]; then
+    rm -rf -- "$probe" "$work"
+    die "No local Apache virtual host could serve the public CSS probe; web-root rules not changed"
+  fi
+  tmp="$(mktemp "$root/.automas-htaccess.XXXXXXXX")"
+  if [[ -f "$ht" ]]; then
+    if ! awk '
+      $0 == "# BEGIN AUTOMAS WEBROOT SECURITY" {if (inside || seen++) exit 1; inside=1; next}
+      $0 == "# END AUTOMAS WEBROOT SECURITY" {if (!inside) exit 1; inside=0; next}
+      !inside {print}
+      END {if (inside) exit 1}
+    ' "$ht" >"$tmp"; then
+      rm -rf -- "$probe" "$work"; rm -f -- "$tmp"
+      die "Malformed managed .htaccess block; existing rules preserved"
+    fi
+  fi
+  {
+    printf '\n# BEGIN AUTOMAS WEBROOT SECURITY\n'
+    webroot_rules
+    printf '# END AUTOMAS WEBROOT SECURITY\n'
+  } >>"$tmp"
+  chown root:root "$tmp"; chmod 0644 "$tmp"
+  mv -f "$tmp" "$ht"
+  tmp="$(mktemp "$APACHE_CONF_DIR/.automas-webroot.XXXXXXXX")"
+  {
+    echo '# Automas managed webroot security'
+    echo '<DirectoryMatch "^/var/www/html(/|$)">'
+    webroot_rules
+    echo '</DirectoryMatch>'
+    echo '<DirectoryMatch "^/var/www/html/(templates_c|(?:.*/)?\\.git|(?:.*/)?\\.svn)(/|$)">'
+    echo '    Require all denied'
+    echo '</DirectoryMatch>'
+    echo '<DirectoryMatch "^/var/www/html/themes(/|$)">'
+    echo '    <FilesMatch "(?i)^(branding\\.(php|conf)|generate-branding\\.php|themesetup\\.php)$">'
+    echo '        Require all denied'
+    echo '    </FilesMatch>'
+    echo '</DirectoryMatch>'
+    echo '<DirectoryMatch "^/var/www/html/(images|libs/js|themes/[^/]+/(images|css|fonts|js)|[^/]+/assets)(/|$)">'
+    echo '    <FilesMatch "(?i)\\.(php[0-9]*|phtml|phar)(\\.|$)">'
+    echo '        Require all denied'
+    echo '    </FilesMatch>'
+    echo '</DirectoryMatch>'
+  } >"$tmp"
+  chown root:root "$tmp"; chmod 0644 "$tmp"
+  mv -f "$tmp" "$conf"
+  if command -v restorecon >/dev/null 2>&1; then restorecon "$ht" "$conf" >/dev/null 2>&1 || true; fi
+  if [[ "$APACHE_CONF_DIR" == /etc/apache2/conf-available ]] && command -v a2enconf >/dev/null 2>&1; then
+    a2enconf zz-automasapi-webroot >/dev/null 2>&1 || true
+  fi
+  local ok=1 i
+  rm -f -- "$STATE_DIR/webroot-security-verified"
+  if webroot_reload; then
+    for i in "${!origins[@]}"; do
+      webroot_verify "${origins[$i]}" "${probe##*/}" "${baseline[$i]}" || ok=0
+    done
+  else
+    ok=0
+  fi
+  rm -rf -- "$probe"
+  if [[ "$ok" != 1 ]]; then
+    restore_webroot_hardening "$work"
+    rm -rf -- "$work"
+    die "Web-root security verification failed; previous Apache and .htaccess rules restored"
+  fi
+  printf '%s\n' "$work" >"${STATE_DIR}/webroot-recovery-dir"
+  date -Is >"$STATE_DIR/webroot-security-verified"
+  log "PASS  Web-root protection: private files and directory index denied; GUI and public CSS reachable"
+}
+
+# Scan only; never execute or include suspicious PHP. Confirmed signatures are
+# quarantined. Generic indicators are reported and left in place.
+scan_file_sha256() {
+  local file="$1"
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum <"$file" | awk '{print $1}'
+  else
+    shasum -a 256 <"$file" | awk '{print $1}'
+  fi
+}
+
+scan_file_is_candidate() {
+  local file="$1" size
+  [[ -f "$file" && ! -L "$file" ]] || return 1
+  case "${file,,}" in
+    *.php|*.php.*|*.phtml|*.phtml.*|*.phar|*.phar.*|*.inc) return 0 ;;
+  esac
+  size="$(stat -c '%s' "$file" 2>/dev/null || echo 0)"
+  [[ "$size" =~ ^[0-9]+$ ]] || size=0
+  if [[ "$size" -le 262144 ]]; then
+    grep -aEq '<\?(php|=)' "$file" && return 0
+  else
+    head -c 8192 "$file" 2>/dev/null | grep -aEq '<\?(php|=)' && return 0
+  fi
+  return 1
+}
+
+scan_file_confirmed_malicious() {
+  local file="$1" hash="$2"
+  case "$hash" in
+    7f96b8d59cb8657d2bdcfe5300db58d12da89026fc59452a217ee97e07918b75|2041df6b13657a31b680045fc45c8546ace7c61ef0a605d8decac6db03843586)
+      return 0
+      ;;
+  esac
+  if grep -aFq 'QlcdGuDwHoJRx6DaYkdotaj1' "$file" && grep -aEq 'eval[[:space:]]*(/\*[^*]*\*/[[:space:]]*)?\([[:space:]]*base64_decode' "$file"; then
+    return 0
+  fi
+  if grep -aFq 'Emad__Was__Here' "$file" && grep -aEq '(system|shell_exec|passthru|exec|popen|proc_open)[[:space:]]*\([[:space:]]*\$_(REQUEST|GET|POST|COOKIE)' "$file"; then
+    return 0
+  fi
+  if grep -aEiq 'FilesMan|c99shell|WSO[[:space:]]|b374k|r57shell' "$file"; then
+    return 0
+  fi
+  if grep -aEiq '\$_(POST|GET|REQUEST|COOKIE)' "$file" \
+    && grep -aEiq 'shell_exec|passthru|proc_open|system[[:space:]]*\(|exec[[:space:]]*\(|popen[[:space:]]*\(' "$file" \
+    && grep -aEiq 'elastixSession|elastix_user|paloSantoACL|acl_user|setAdmin\(' "$file"; then
+    return 0
+  fi
+  return 1
+}
+
+scan_file_suspicious() {
+  local file="$1" base
+  base="$(basename "$file")"
+  case "${base,,}" in
+    atob.php|ajax.php|h.php) return 0 ;;
+  esac
+  if grep -aEiq 'eval[[:space:]]*(/\*[^*]*\*/[[:space:]]*)?\(|assert[[:space:]]*\(|create_function[[:space:]]*\(' "$file" \
+    && grep -aEiq 'base64_decode|gzinflate|gzuncompress|str_rot13|gzdecode' "$file" \
+    && grep -aEiq '\$_(POST|GET|REQUEST|COOKIE)' "$file"; then
+    return 0
+  fi
+  if grep -aEiq 'eval[[:space:]]*(/\*[^*]*\*/[[:space:]]*)?\([[:space:]]*base64_decode|(system|shell_exec|passthru|exec|popen|proc_open)[[:space:]]*\([[:space:]]*\$_(REQUEST|GET|POST|COOKIE)|NewQbx|lookii|QlcdGuDwHoJRx6DaYkdotaj1|Emad__Was__Here' "$file"; then
+    return 0
+  fi
+  case "${file,,}" in
+    */images/*.php|*/css/*.php|*/js/*.php|*/fonts/*.php|*/assets/*.php) return 0 ;;
+  esac
+  return 1
+}
+
+scan_webshells() {
+  local mode="${1:-report}" file hash rel dest batch report candidates confirmed=0 suspicious=0
+  local root
+  [[ ! -L "$RUNTIME_ROOT" && ! -L "$QUARANTINE_ROOT" && ! -L "$STATE_DIR" ]] || die "Unsafe quarantine/state directory"
+  chown root:"$WEB_GROUP" "$RUNTIME_ROOT" >/dev/null 2>&1 || true
+  chmod 0750 "$RUNTIME_ROOT" >/dev/null 2>&1 || true
+  install -d -m 0700 -o root -g root "$QUARANTINE_ROOT" "$STATE_DIR"
+  report="$(mktemp "$STATE_DIR/webshell-scan.XXXXXXXX")"
+  batch=''
+  candidates="$(mktemp "$STATE_DIR/webshell-candidates.XXXXXXXX")"
+  : >"$candidates"
+  for root in /var/www/html "$APP_ROOT"; do
+    [[ -d "$root" && ! -L "$root" ]] || continue
+    find -P "$root" -xdev \( -path "$QUARANTINE_ROOT" -o -path "$NATIVE_THEME_STORE" -o -path "$STATE_DIR" \) -prune -o -type f -print0 >>"$candidates" 2>/dev/null || {
+      rm -f -- "$candidates"
+      die "Unable to complete webshell file inventory"
+    }
+  done
+  while IFS= read -r -d '' file; do
+    [[ -f "$file" && ! -L "$file" ]] || continue
+    hash="$(scan_file_sha256 "$file")" || continue
+    case "$hash" in
+      7f96b8d59cb8657d2bdcfe5300db58d12da89026fc59452a217ee97e07918b75|2041df6b13657a31b680045fc45c8546ace7c61ef0a605d8decac6db03843586)
+        ;;
+      *)
+        scan_file_is_candidate "$file" || continue
+        ;;
+    esac
+    if scan_file_confirmed_malicious "$file" "$hash"; then
+      confirmed=$((confirmed+1))
+      printf 'CONFIRMED %s %q\n' "$hash" "$file" >>"$report"
+      if [[ "$mode" == quarantine ]]; then
+        [[ -n "$batch" ]] || batch="$(mktemp -d "$QUARANTINE_ROOT/incident.XXXXXXXX")"
         rel="${file#/}"
-        dest="${QUARANTINE_ROOT}/${stamp}/${rel}"
-        mkdir -p "$(dirname "$dest")"
-        mv -f "$file" "$dest"
+        dest="$batch/$rel"
+        mkdir -p -- "$(dirname "$dest")"
+        stat -- "$file" >>"$report" 2>/dev/null || true
+        if [[ -L "$file" ]] || [[ "$(scan_file_sha256 "$file")" != "$hash" ]]; then
+          log "WARNING: skipped changed file during quarantine: $file"
+          continue
+        fi
+        mv -- "$file" "$dest" || die "Could not quarantine confirmed webshell: $file"
         chmod 0600 "$dest" 2>/dev/null || true
         chown root:root "$dest" 2>/dev/null || true
-        log "Quarantined confirmed malicious file ${file}"
+        log "Quarantined confirmed webshell: $file"
         printf '%s %s\n' "$(date -Is)" "$file" >>"${LOG_ROOT}/quarantine.log"
-      elif [[ "$(basename "$file")" == "atob.php" || "$(basename "$file")" == "ATOB.PHP" ]]; then
-        log "WARNING: left unconfirmed atob.php in place: ${file}"
+      else
+        log "CONFIRMED webshell: $file"
       fi
-    done < <(find -P "$root" \( -path "$QUARANTINE_ROOT" -o -path "$NATIVE_THEME_STORE" \) -prune -o -type f -iname 'atob.php' -print0 2>/dev/null)
-  done
+    elif scan_file_suspicious "$file"; then
+      suspicious=$((suspicious+1))
+      printf 'REVIEW %s %q\n' "$hash" "$file" >>"$report"
+      log "WARNING: suspicious PHP; left in place pending review: $file"
+    fi
+  done <"$candidates"
+  rm -f -- "$candidates"
+  printf 'confirmed=%s review=%s mode=%s time=%s\n' "$confirmed" "$suspicious" "$mode" "$(date -Is)" >>"$report"
+  cp -- "$report" "$STATE_DIR/webshell-scan.latest"
+  chmod 0600 "$STATE_DIR/webshell-scan.latest" "$report" 2>/dev/null || true
+  log "Webshell scan: $confirmed confirmed, $suspicious require review; report $report"
+  if [[ "$confirmed" -gt 0 || "$suspicious" -gt 0 ]]; then
+    log "WARNING: compromise indicators remain possible. Quarantine is not proof of eradication; review persistence, credentials, and unexpected files."
+  fi
+}
+
+quarantine_malicious_atob() {
+  scan_webshells quarantine
 }
 
 theme_apply_overlay_files() {

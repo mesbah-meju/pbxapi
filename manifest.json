@@ -33,8 +33,8 @@
     "app_root": { "user": "root", "group": "apache", "dir_mode": "0755", "file_mode": "0640" },
     "public_root": { "user": "root", "group": "apache", "dir_mode": "0755", "file_mode": "0644" },
     "config_root": { "user": "root", "group": "apache", "dir_mode": "0750", "file_mode": "0640" },
-    "runtime_root": { "user": "apache", "group": "apache", "dir_mode": "0750", "file_mode": "0640" },
-    "log_root": { "user": "apache", "group": "apache", "dir_mode": "0750", "file_mode": "0640" },
+    "runtime_root": { "user": "root", "group": "apache", "dir_mode": "0750", "file_mode": "0640" },
+    "log_root": { "user": "root", "group": "apache", "dir_mode": "0750", "file_mode": "0640" },
     "backup_root": { "user": "root", "group": "root", "dir_mode": "0700", "file_mode": "0600" }
   },
   "php_readonly_paths": [
