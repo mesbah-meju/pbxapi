@@ -3232,6 +3232,7 @@ scan_file_is_candidate() {
   local file="$1" size
   [[ -f "$file" && ! -L "$file" ]] || return 1
   case "${file,,}" in
+    *.sh|*.bash|*.md|*.txt|*.json|*.css|*.js|*.map) return 1 ;;
     *.php|*.php.*|*.phtml|*.phtml.*|*.phar|*.phar.*|*.inc) return 0 ;;
   esac
   size="$(stat -c '%s' "$file" 2>/dev/null || echo 0)"
@@ -3257,7 +3258,7 @@ scan_file_confirmed_malicious() {
   if grep -aFq 'Emad__Was__Here' "$file" && grep -aEq '(system|shell_exec|passthru|exec|popen|proc_open)[[:space:]]*\([[:space:]]*\$_(REQUEST|GET|POST|COOKIE)' "$file"; then
     return 0
   fi
-  if grep -aEiq 'FilesMan|c99shell|r57shell|b374k|WSO[[:space:]]*[0-9]|WSO Shell' "$file"; then
+  if grep -aEq 'FilesMan|c99shell|r57shell|b374k|WSO Shell|WSOshell' "$file"; then
     return 0
   fi
   return 1

@@ -9,8 +9,8 @@
 # Digest lines below cover the source package inventory using LF file bytes.
 750a24b162d634f5849c8758237f0ad4b39325274925b83b37e92747aadcf4d8  ./bin/automasapi-ctl
 8fece354c2f037ca1db1a8f9160272b5132ef80c022cd91b92b37e73a8f9a36e  ./bootstrap.php
-f0b5c2c2211c8d67ed15e75e656c7862d086e9245420892a7de62cd9ec582a06  ./BUILD
-3124c96f92fc93a94280a22f4b56905b420dd99b4b7275b6f81bd08273682a13  ./CHANGELOG.md
+06e9d52c1720fca412803e3b07c4b228ff113e303f4c7ab94665319d832bbfb7  ./BUILD
+a737f565a3504cb65057a4298517540aee8c0238510de4e07559d0e0650d6320  ./CHANGELOG.md
 945f50be2aa8c2271131e0afa116fe1c48a10b9e78ee248650e0ff98fcbc000a  ./config/apache-automasapi.conf.example
 025ccbb434d5ee348e97ff28dcafce8106015f7f5786d7053e06d32e64a5cdc8  ./config/automasapi.conf.example
 68bc5124be9052b0680b4784d8f6a285ba2c4607509aa0ce278139f0a76b9b91  ./config/fail2ban/filter.d/automasapi.conf
@@ -72,7 +72,7 @@ c154730627725dbd661d7be6b0b26ca788a49d70801410e33ca870785c793ad2  ./docs/INSTALL
 40510ec1baee437dfce7b70e6dd60dcd1f6878cf9af53bb8c736c461161a6028  ./docs/RELEASE.md
 3a616641cfdd41ab2f9c6aa79878340c2e1e4a2b48720f58e33a4dd8b50412aa  ./index.php
 d693d6c0f2b152daddc1ccfcc230eec333177491739ea58bdc9bf92eb2016f31  ./install.sh
-3a10f9ebb20593577750f666c9b6eae741e6e9a28d85ade489ad4854c7a692ed  ./install-lib.sh
+574cbb031b79ee69332c8efc4ef32393e72dd9fa5412c9ce153f56cfe0fe8b84  ./install-lib.sh
 3a6584de6f95396c529b8dc74b4fd836b9bc4958fbaf73199c94b63e8cfd9db2  ./lib/audit.php
 8bba706fd744db98235731c81d0d6d8d09bcb839c4cd968aa630517a32b27e73  ./lib/auth.php
 e7c7de6df8c9ffbbb0f4fa4db47670fe7a76fae98867298d025e21ae2d252ad0  ./lib/base.php
