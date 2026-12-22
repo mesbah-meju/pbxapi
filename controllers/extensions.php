@@ -1468,6 +1468,11 @@ class extensions extends rest
 
             // Delete from tech table using SQL
             if ($tech !== false && $tech !== 'custom' && $tech !== 'virtual' && $tech !== '') {
+                $tech = security::safeSqlIdent($tech);
+                if ($tech === false) {
+                    $errors[] = array('status'=>'422','source'=>'tech','detail'=>'Unsupported technology');
+                    $this->dieWithErrors($errors);
+                }
                 try {
                     $db->exec("DELETE FROM `" . $tech . "` WHERE id=?", array(1 => $oneid));
                 } catch (\PDOException $e) {

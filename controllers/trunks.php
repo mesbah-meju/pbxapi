@@ -15,6 +15,14 @@ class trunks extends rest {
 
     protected $peer_technologies = array('sip', 'iax');
 
+    private function peerTechTable($tech) {
+        $tech = strtolower((string)$tech);
+        if (!in_array($tech, $this->peer_technologies, true)) {
+            return false;
+        }
+        return security::allowedTechTable($tech);
+    }
+
     protected $pjsip_keys = array(
         'username',
         'secret',
@@ -162,7 +170,11 @@ class trunks extends rest {
                 if (!in_array($tech, $this->peer_technologies, true)) {
                     continue;
                 }
-                $query = "SELECT * FROM `".$tech."` WHERE id LIKE ?";
+                $techTable = $this->peerTechTable($tech);
+                if ($techTable === false) {
+                    continue;
+                }
+                $query = "SELECT * FROM `".$techTable."` WHERE id LIKE ?";
                 $detrows = $this->db->exec($query, array('tr%-'.$trunkid));
                 if(!is_array($detrows)) { $detrows = array(); }
                 foreach($detrows as $row) {
@@ -692,10 +704,11 @@ class trunks extends rest {
 
     private function delete_tech_details($db, $trunkid, $tech) {
         $tech = strtolower((string)$tech);
-        if(in_array($tech, $this->peer_technologies, true)) {
-            $db->exec("DELETE FROM `".$tech."` WHERE id = ?",array("tr-user-$trunkid"));
-            $db->exec("DELETE FROM `".$tech."` WHERE id = ?",array("tr-peer-$trunkid"));
-            $db->exec("DELETE FROM `".$tech."` WHERE id = ?",array("tr-reg-$trunkid"));
+        $techTable = $this->peerTechTable($tech);
+        if($techTable !== false) {
+            $db->exec("DELETE FROM `".$techTable."` WHERE id = ?",array("tr-user-$trunkid"));
+            $db->exec("DELETE FROM `".$techTable."` WHERE id = ?",array("tr-peer-$trunkid"));
+            $db->exec("DELETE FROM `".$techTable."` WHERE id = ?",array("tr-reg-$trunkid"));
             return;
         }
         if($tech === 'pjsip') {
@@ -854,7 +867,8 @@ class trunks extends rest {
         }
 
         $tech = strtolower((string)$input['technology']);
-        if(!in_array($tech, $this->peer_technologies, true)) { return; }
+        $techTable = $this->peerTechTable($tech);
+        if($techTable === false) { return; }
 
         if(!isset($input['channel_name']) || $input['channel_name']==='') {
             $rows = $this->db->exec("SELECT channelid FROM trunks WHERE trunkid=?",array($trunkid));
@@ -864,12 +878,12 @@ class trunks extends rest {
         if(array_key_exists('user', $input)) {
             $tid = "tr-user-".intval($trunkid);
             $pid = $input['channel_name'];
-            $db->exec("DELETE FROM `".$tech."` WHERE id=?",array($tid));
+            $db->exec("DELETE FROM `".$techTable."` WHERE id=?",array($tid));
             if(is_array($input['user'])) {
-                $db->exec("INSERT INTO `".$tech."` (id,keyword,data) VALUES (?,?,?)",array($tid,'account',$pid));
+                $db->exec("INSERT INTO `".$techTable."` (id,keyword,data) VALUES (?,?,?)",array($tid,'account',$pid));
                 foreach($input['user'] as $key=>$val) {
                     if($key=='account') continue;
-                    $query = "INSERT INTO `".$tech."` (id,keyword,data) VALUES (?,?,?)";
+                    $query = "INSERT INTO `".$techTable."` (id,keyword,data) VALUES (?,?,?)";
                     $db->exec($query,array($tid,$key,$val));
                 }
             }
@@ -878,12 +892,12 @@ class trunks extends rest {
         if(array_key_exists('peer', $input)) {
             $tid = "tr-peer-".intval($trunkid);
             $pid = $input['channel_name'];
-            $db->exec("DELETE FROM `".$tech."` WHERE id=?",array($tid));
+            $db->exec("DELETE FROM `".$techTable."` WHERE id=?",array($tid));
             if(is_array($input['peer'])) {
-                $db->exec("INSERT INTO `".$tech."` (id,keyword,data) VALUES (?,?,?)",array($tid,'account',$pid));
+                $db->exec("INSERT INTO `".$techTable."` (id,keyword,data) VALUES (?,?,?)",array($tid,'account',$pid));
                 foreach($input['peer'] as $key=>$val) {
                     if($key=='account') continue;
-                    $query = "INSERT INTO `".$tech."` (id,keyword,data) VALUES (?,?,?)";
+                    $query = "INSERT INTO `".$techTable."` (id,keyword,data) VALUES (?,?,?)";
                     $db->exec($query,array($tid,$key,$val));
                 }
             }
@@ -891,9 +905,9 @@ class trunks extends rest {
 
         if(array_key_exists('register', $input)) {
             $tid = "tr-reg-".intval($trunkid);
-            $db->exec("DELETE FROM `".$tech."` WHERE id=?",array($tid));
+            $db->exec("DELETE FROM `".$techTable."` WHERE id=?",array($tid));
             if($input['register']<>'') {
-                $db->exec("INSERT INTO `".$tech."` (id,keyword,data) VALUES (?,?,?)",array($tid,'register',$input['register']));
+                $db->exec("INSERT INTO `".$techTable."` (id,keyword,data) VALUES (?,?,?)",array($tid,'register',$input['register']));
             }
         }
 

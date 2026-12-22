@@ -1,8 +1,9 @@
 [Unit]
 Description=Automas API lightweight security monitor
-After=network.target httpd.service
+After=network.target httpd.service fail2ban.service
 
 [Service]
 Type=oneshot
 ExecStart=/usr/local/sbin/automasapi-ctl security monitor
 Nice=10
+MemoryMax=128M

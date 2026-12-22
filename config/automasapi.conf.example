@@ -71,6 +71,9 @@ automasapi_cors_origins=
 automasapi_allow_legacy_get_renew=1
 automasapi_redact_secrets=0
 automasapi_enable_help=0
+# Optional HTTPS webhook for security monitor alerts. Empty disables external alerts.
+automasapi_security_alert_url=
+
 automasapi_auth_max_attempts=5
 automasapi_auth_lock_seconds=300
 automasapi_max_body_size=1048576

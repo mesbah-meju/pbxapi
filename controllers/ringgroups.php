@@ -227,7 +227,7 @@ class ringgroups extends rest {
 
             // Delete from users table using SQL Mapper
             try {
-                $this->data->erase($this->id_field."=".$oneid);
+                $this->data->erase(array($this->id_field.'=?', $oneid));
             } catch(\PDOException $e) {
                 $msg  = $e->getMessage();
                 $code = $e->getCode();

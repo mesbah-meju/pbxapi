@@ -3,8 +3,9 @@ Description=Run Automas API security monitor periodically
 
 [Timer]
 OnBootSec=10min
-OnUnitActiveSec=6h
+OnUnitActiveSec=1h
 Persistent=true
+AccuracySec=5min
 
 [Install]
 WantedBy=timers.target

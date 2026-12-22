@@ -121,11 +121,15 @@ class bosssecretary extends rest {
         foreach($check as $field=>$table) {
             if(isset($input[$field])) {
                 if(is_array($input[$field])) {
-                    $query = "DELETE FROM $table WHERE id_group=?";
+                    $tableIdent = security::safeSqlIdent($table);
+                    if ($tableIdent === false) {
+                        continue;
+                    }
+                    $query = "DELETE FROM `$tableIdent` WHERE id_group=?";
                     $db->exec($query,$bosssecretaryid);
                     foreach($input[$field] as $member) {
                         if(!in_array($member,$already_inserted)) {
-                            $db->exec("INSERT INTO $table VALUES (?,?)",array($bosssecretaryid,$member));
+                            $db->exec("INSERT INTO `$tableIdent` VALUES (?,?)",array($bosssecretaryid,$member));
                         }
                         $already_inserted[]=$member;
                     }
@@ -176,11 +180,15 @@ class bosssecretary extends rest {
         foreach($check as $field=>$table) {
             if(isset($input[$field])) {
                 if(is_array($input[$field])) {
-                    $query = "DELETE FROM $table WHERE id_group=?";
+                    $tableIdent = security::safeSqlIdent($table);
+                    if ($tableIdent === false) {
+                        continue;
+                    }
+                    $query = "DELETE FROM `$tableIdent` WHERE id_group=?";
                     $db->exec($query,$bosssecretaryid);
                     foreach($input[$field] as $member) {
                         if(!in_array($member,$already_inserted)) {
-                            $db->exec("INSERT INTO $table VALUES (?,?)",array($bosssecretaryid,$member));
+                            $db->exec("INSERT INTO `$tableIdent` VALUES (?,?)",array($bosssecretaryid,$member));
                         }
                     }
                 } 

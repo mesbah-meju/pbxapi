@@ -174,6 +174,10 @@ install_packages() {
     need_install=1
     pkgs+=(tar)
   fi
+  if ! command -v auditctl >/dev/null 2>&1 && [[ ! -d /etc/audit ]]; then
+    need_install=1
+    if [[ "$PKG_MGR" == "apt-get" ]]; then pkgs+=(auditd); else pkgs+=(audit); fi
+  fi
   if ! command -v sha256sum >/dev/null 2>&1 && ! command -v shasum >/dev/null 2>&1; then
     need_install=1
     pkgs+=(coreutils)
@@ -416,6 +420,7 @@ ensure_missing_config_keys() {
   append_config_key_if_missing "automasapi_originate_contexts" "automasapi_originate_contexts="
   append_config_key_if_missing "automasapi_require_https" "automasapi_require_https=0"
   append_config_key_if_missing "automasapi_allowed_ips" "automasapi_allowed_ips="
+  append_config_key_if_missing "automasapi_security_alert_url" "automasapi_security_alert_url="
   if ! grep -Eq '^[[:space:]]*automasapi_ip_filter=' "$conf"; then
     if [[ -n "$(read_config_value automasapi_allowed_ips)" ]]; then
       append_config_key_if_missing "automasapi_ip_filter" "automasapi_ip_filter=enabled"
@@ -1798,7 +1803,19 @@ security_status() {
     echo "last scan:      $(tail -n 1 "$STATE_DIR/webshell-scan.latest")"
   fi
   echo "incident:       ${LOG_ROOT}/incident-report.txt"
+  if [[ -f "${STATE_DIR}/integrity.status" ]]; then
+    echo "integrity:      $(tr -d '\r' <"${STATE_DIR}/integrity.status")"
+  fi
+  if command -v systemctl >/dev/null 2>&1; then
+    echo "fail2ban svc:   $(systemctl is-enabled fail2ban 2>/dev/null || echo unknown) / $(systemctl is-active fail2ban 2>/dev/null || echo unknown)"
+  fi
   echo "note:           quarantine is not proof that a previously compromised server is clean"
+  if [[ -f "${STATE_DIR}/host.previously_compromised" ]]; then
+    echo "compromise:     previously compromised; trusted baseline requires verified recovery"
+  fi
+  if [[ -f "${STATE_DIR}/approved-ssh-ips" || -f "${STATE_DIR}/approved-ami-ips" || -f "${STATE_DIR}/approved-mariadb-ips" ]]; then
+    echo "admin ip lists: ssh/ami/mariadb independent of API trusted IPs"
+  fi
 }
 
 firewall_status() {
@@ -3529,6 +3546,11 @@ preserve_security_evidence() {
 write_integrity_baseline() {
   local out="${STATE_DIR}/integrity.baseline"
   mkdir -p "$STATE_DIR"
+  if declare -F trusted_baseline_allowed >/dev/null 2>&1 && ! trusted_baseline_allowed; then
+    rm -f "${STATE_DIR}/integrity.trusted"
+    log "Skipping trusted application integrity baseline without verified clean recovery"
+    return 0
+  fi
   find "$APP_ROOT" "$PUBLIC_ROOT" -xdev -type f ! -path '*/.git/*' -exec sha256sum {} + 2>/dev/null | sort >"$out" || true
   chmod 0600 "$out"
   log "Wrote application integrity baseline"
@@ -3626,7 +3648,7 @@ audit_accounts_and_keys() {
   while IFS=: read -r user _ uid _ _ _ shell; do
     if [[ "$uid" == 0 && "$user" != root ]]; then
       printf 'UID0 %s %s\n' "$user" "$shell" >>"$report"
-      log "WARNING: unexpected UID 0 account left unchanged: $user"
+      log "WARNING: unexpected UID 0 account remains recorded for review: $user"
     fi
   done </etc/passwd
   keys=/root/.ssh/authorized_keys
@@ -3688,6 +3710,9 @@ run_host_security_audit() {
 run_security_monitor() {
   scan_webshells quarantine
   scan_persistence
+  if declare -F detect_security_recurrence >/dev/null 2>&1; then
+    detect_security_recurrence "${STATE_DIR}/host-audit.latest"
+  fi
   run_host_security_audit
 }
 
@@ -3696,8 +3721,18 @@ apply_host_security_controls() {
   preserve_security_evidence
   configure_auditd_watches
   configure_security_monitor "$pkg"
+  if declare -F apply_privilege_security_phase >/dev/null 2>&1; then
+    apply_privilege_security_phase
+  fi
   run_host_security_audit
-  write_integrity_baseline
+  if declare -F trusted_baseline_allowed >/dev/null 2>&1 && ! trusted_baseline_allowed; then
+    log "Skipping trusted application integrity baseline without verified clean recovery"
+    rm -f "${STATE_DIR}/integrity.trusted"
+  elif declare -F host_has_unverified_compromise >/dev/null 2>&1 && host_has_unverified_compromise; then
+    log "Skipping trusted application integrity baseline on an unverified host"
+  else
+    write_integrity_baseline
+  fi
 }
 
 theme_apply_overlay_files() {
@@ -4015,6 +4050,17 @@ theme_update_if_managed() {
     fi
   fi
 }
+
+if [[ -f "$(dirname "${BASH_SOURCE[0]}")/install-security.sh" ]]; then
+  # shellcheck disable=SC1091
+  source "$(dirname "${BASH_SOURCE[0]}")/install-security.sh"
+elif [[ -f "${SHARE_ROOT}/install-security.sh" ]]; then
+  # shellcheck disable=SC1091
+  source "${SHARE_ROOT}/install-security.sh"
+elif [[ -f "${APP_ROOT}/install-security.sh" ]]; then
+  # shellcheck disable=SC1091
+  source "${APP_ROOT}/install-security.sh"
+fi
 
 theme_restore_managed_css() {
   local backup="$1" themes_dir dest

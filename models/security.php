@@ -253,6 +253,18 @@ class security {
         return false;
     }
 
+    /**
+     * Allow queue/detail keywords that may contain hyphens.
+     * Rejects quotes, spaces and other SQL metacharacters.
+     */
+    public static function safeSqlKeyword($name) {
+        $name = (string)$name;
+        if ($name !== '' && preg_match('/^[A-Za-z0-9_-]+$/', $name)) {
+            return $name;
+        }
+        return false;
+    }
+
     public static function enforceRequestSizeLimits($f3) {
         $max = intval($f3->get('MAX_BODY_SIZE'));
         $cl = isset($_SERVER['CONTENT_LENGTH']) ? intval($_SERVER['CONTENT_LENGTH']) : 0;

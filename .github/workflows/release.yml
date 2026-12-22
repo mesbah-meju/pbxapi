@@ -168,10 +168,7 @@ jobs:
           ASSETS=(
             "dist/${ARCHIVE}.tar.gz"
             "dist/${ARCHIVE}.tar.gz.sha256"
-            "dist/${ARCHIVE}-INSTALL.txt"
-            "dist/${ARCHIVE}-RELEASE_INFO.txt"
           )
-          [[ -f "dist/${ARCHIVE}.tar.gz.asc" ]] && ASSETS+=("dist/${ARCHIVE}.tar.gz.asc")
 
           RELEASE_FLAGS=(--title "Automas API ${VER}" --notes-file "$NOTES" --verify-tag --latest)
 

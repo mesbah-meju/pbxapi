@@ -99,6 +99,7 @@
     "README.md",
     "install.sh",
     "install-lib.sh",
+    "install-security.sh",
     "migrations/apply-schema.sh",
     "update.sh",
     "upgrade.sh",

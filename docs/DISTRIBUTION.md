@@ -31,7 +31,7 @@ git push origin v1.0.2
    - Builds `dist/automasapi-v1.0.2.tar.gz`
    - Writes `.sha256` checksum
    - Signs with GPG when secrets are configured
-   - Publishes a GitHub Release with assets and install notes
+   - Publishes a GitHub Release with the installation archive and SHA-256 checksum
 
 Local maintainer build (no publish):
 
@@ -50,8 +50,8 @@ Private repositories require authentication. Prefer a fine-scoped personal acces
 ```bash
 gh auth login
 gh release download v1.0.2 -R OWNER/REPO \
-  -p "automasapi-v1.0.2.tar.gz*" \
-  -p "automasapi-v1.0.2-*.txt"
+  -p "automasapi-v1.0.2.tar.gz" \
+  -p "automasapi-v1.0.2.tar.gz.sha256"
 ```
 
 ### Option B — curl with token, then PSCP to the PBX

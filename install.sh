@@ -104,7 +104,7 @@ repair_broken_deploy() {
 
 deploy_management_files() {
   mkdir -p "$SHARE_ROOT/migrations" "$SHARE_ROOT/config/fail2ban/filter.d" "$SHARE_ROOT/config/fail2ban/jail.d"
-  for helper in install.sh install-lib.sh update.sh upgrade.sh uninstall.sh rollback.sh verify-release.sh; do
+  for helper in install.sh install-lib.sh install-security.sh update.sh upgrade.sh uninstall.sh rollback.sh verify-release.sh; do
     [[ -f "${PKG_DIR}/${helper}" ]] && cp -a "${PKG_DIR}/${helper}" "${SHARE_ROOT}/${helper}"
   done
   cp -a "${PKG_DIR}/VERSION" "${SHARE_ROOT}/VERSION"
@@ -146,6 +146,7 @@ deploy_files() {
   [[ -f "${PKG_DIR}/BUILD" ]] && cp -a "${PKG_DIR}/BUILD" "${APP_ROOT}/BUILD"
   cp -a "${PKG_DIR}/manifest.json" "${APP_ROOT}/manifest.json"
   cp -a "${PKG_DIR}/install-lib.sh" "${APP_ROOT}/install-lib.sh"
+  [[ -f "${PKG_DIR}/install-security.sh" ]] && cp -a "${PKG_DIR}/install-security.sh" "${APP_ROOT}/install-security.sh"
   [[ -f "${PKG_DIR}/rollback.sh" ]] && cp -a "${PKG_DIR}/rollback.sh" "${APP_ROOT}/rollback.sh"
 
   if [[ "$PUBLIC_NAME" == "pbxapi" && -d "$PUBLIC_ROOT" ]]; then
@@ -239,24 +240,29 @@ activate() {
     rm -f -- "${STATE_DIR}/webroot-recovery-dir"
   fi
   apply_host_security_controls "$PKG_DIR"
+  if ! run_health_checks 1; then
+    die "Health checks failed after host security controls"
+  fi
   mark_step activated
   log "Activated at https://<PBX_DOMAIN>${PUBLIC_URL_PATH}"
 }
 
 usage() {
   cat <<EOF
-Usage: $0 [--public-name NAME] [--trusted-ip ADDR] [--enable-ip-filter] [--https] [--activate] [--apply-firewall] [--migrate-apache-ips] [--with-automas-theme] [--remove-unused-themes] [--help]
+Usage: $0 [--public-name NAME] [--trusted-ip ADDR] [--enable-ip-filter] [--https] [--activate] [--apply-firewall] [--apply-ssh-hardening] [--apply-network-restrictions] [--migrate-apache-ips] [--with-automas-theme] [--remove-unused-themes] [--help]
 
 Fresh install defaults to public URL /pbxapi.
 Existing installations keep their current public URL.
 
   --public-name NAME     Optional public path for a fresh install
-  --trusted-ip ADDR      Add a trusted IPv4/IPv6 address or CIDR (repeatable)
+  --trusted-ip ADDR      Add an API trusted IPv4/IPv6 address or CIDR (repeatable). API IPs do not grant SSH, AMI, or MariaDB access
   --enable-ip-filter     Enable API IP restrictions after trusted IPs are stored
   --https                Require HTTPS for the API
   --no-https             Do not require HTTPS
   --activate             Re-enable Apache serving after a successful install
   --apply-firewall       Record operator approval for optional disruptive firewall policy
+  --apply-ssh-hardening  Disable root SSH and password login after named-admin key access is verified
+  --apply-network-restrictions  Record approval for AMI/MariaDB/SSH network restrictions after independent trusted IPs are confirmed
   --migrate-apache-ips   Approve migrating existing Apache API IP restrictions
   --with-automas-theme   Install and activate the optional Automas Issabel theme
   --remove-unused-themes Remove unused Issabel themes after operator approval
@@ -280,6 +286,8 @@ main() {
       --help|-h) usage; exit 0 ;;
       --activate) do_activate=1; shift ;;
       --apply-firewall) APPLY_FIREWALL=1; mkdir -p "$STATE_DIR"; touch "${STATE_DIR}/firewall.approved"; shift ;;
+      --apply-ssh-hardening) APPLY_SSH_HARDENING=1; mkdir -p "$STATE_DIR"; touch "${STATE_DIR}/ssh.hardening.approved"; shift ;;
+      --apply-network-restrictions) APPLY_NETWORK_RESTRICTIONS=1; mkdir -p "$STATE_DIR"; touch "${STATE_DIR}/network.restrictions.approved"; shift ;;
       --migrate-apache-ips) MIGRATE_APACHE_IPS=1; mkdir -p "$STATE_DIR"; touch "${STATE_DIR}/apache.migrate.approved"; shift ;;
       --with-automas-theme) INSTALL_AUTOMAS_THEME=1; shift ;;
       --remove-unused-themes) REMOVE_UNUSED_THEMES=1; mkdir -p "$STATE_DIR"; touch "${STATE_DIR}/theme.cleanup.approved"; shift ;;

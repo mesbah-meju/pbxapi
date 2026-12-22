@@ -456,8 +456,12 @@ class inboundroutes extends rest {
         );
         foreach($pairs as $pair) {
             if(!$pair[0]) { continue; }
+            $table = security::safeSqlIdent($pair[1]);
+            if ($table === false) {
+                continue;
+            }
             try {
-                $db->exec("DELETE FROM {$pair[1]} WHERE extension=? AND cidnum=?", array($extension, $cidnum));
+                $db->exec("DELETE FROM `{$table}` WHERE extension=? AND cidnum=?", array($extension, $cidnum));
             } catch(Exception $e) {
                 // Optional module table may have been removed.
             }

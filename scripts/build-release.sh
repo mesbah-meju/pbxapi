@@ -100,6 +100,7 @@ PRODUCTION_ROOT_FILES=(
   README.md
   install.sh
   install-lib.sh
+  install-security.sh
   update.sh
   upgrade.sh
   uninstall.sh

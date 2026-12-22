@@ -21,13 +21,12 @@ Previous release: **1.0.1**
 
 ## Artifacts
 
+Published GitHub releases contain only the installable archive and its SHA-256 checksum.
+
 | File | Purpose |
 |------|---------|
 | `automasapi-vVERSION.tar.gz` | Installable package |
 | `automasapi-vVERSION.tar.gz.sha256` | SHA-256 of the archive |
-| `automasapi-vVERSION.tar.gz.asc` | Detached GPG signature (optional) |
-| `automasapi-vVERSION-INSTALL.txt` | Short install instructions |
-| `automasapi-vVERSION-RELEASE_INFO.txt` | Build metadata |
 
 ## Package integrity
 

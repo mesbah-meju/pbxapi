@@ -20,6 +20,9 @@
 - Optional HTTPS requirement (`automasapi-ctl https enable|disable`)
 - Persistent security and firewall status through `automasapi-ctl security status` and `automasapi-ctl firewall status`
 - Fail2ban protection for API authentication failures
+- Automatic host privilege, SSH-key, persistence, account-change monitoring, executable-code protection, and `/admin/config.php` server-side authentication during install and update
+- Independent SSH, AMI, and MariaDB allowlists. API trusted IPs do not grant server administration access
+- Optional `--apply-ssh-hardening` and `--apply-network-restrictions` after operator approval. Approved network restrictions keep SIP, RTP, WebRTC, HTTP, HTTPS, and ERP reachable
 
 ## Remaining security risks (accepted for compatibility)
 

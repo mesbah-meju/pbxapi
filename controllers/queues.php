@@ -326,6 +326,10 @@ class queues extends rest {
             $fldconfigval  = array();
 
             foreach($this->config_fields as $field) {
+                $field = security::safeSqlIdent($field);
+                if ($field === false) {
+                    continue;
+                }
                 $fldconfig[]     = "`$field`";
                 $def             = isset($this->default[$field])?$this->default[$field]:'';
                 $fldconfigval[]  = isset($post[$field])?$post[$field]:$def;
@@ -349,7 +353,10 @@ class queues extends rest {
             }
 
             foreach($this->details_fields as $field) {
-                $keyword  = $field;
+                $keyword  = security::safeSqlKeyword($field);
+                if ($keyword === false) {
+                    continue;
+                }
                 $def      = isset($this->default[$field])?$this->default[$field]:'';
                 $data     = isset($post[$field])?$post[$field]:$def;
                 $query    = 'INSERT INTO queues_details (id,keyword,data) VALUES (?,?,?)';
@@ -374,10 +381,18 @@ class queues extends rest {
 
             foreach($post as $key=>$val) {
                 if(in_array($key,$this->config_fields)) { 
-                    $fldconfig[]="`$key`=?";
+                    $safeKey = security::safeSqlIdent($key);
+                    if ($safeKey === false) {
+                        continue;
+                    }
+                    $fldconfig[]="`$safeKey`=?";
                     $fldconfigval[]=$val;
                 } else if(in_array($key,$this->details_fields)) {
-                    $flddetails[$key]=$val;
+                    $safeKey = security::safeSqlKeyword($key);
+                    if ($safeKey === false) {
+                        continue;
+                    }
+                    $flddetails[$safeKey]=$val;
                 }
             }
             $fldconfigval[]=$EXTEN;
@@ -457,6 +472,10 @@ class queues extends rest {
         $joinfields=array();
 
         foreach($this->details_fields as $field) {
+           $field = security::safeSqlKeyword($field);
+           if ($field === false) {
+               continue;
+           }
            $addfields[$field]="IFNULL(q$i.data,'') AS `$field`";
            $joinfields[$field]=" LEFT JOIN queues_details q$i on q$i.id=extension AND q$i.keyword='$field' ";
            $i++;
@@ -465,8 +484,15 @@ class queues extends rest {
         $joinedf = implode(",",$addfields);
         $joinedj = implode(" ",$joinfields);
 
-        $tablef  = implode(",",$this->config_fields);
-        $query = "SELECT ".$this->id_field." AS extension, ".$this->name_field." AS name, $tablef, $joinedf FROM queues_config $joinedj WHERE 1=1 ";
+        $safeConfig = array();
+        foreach($this->config_fields as $field) {
+            $field = security::safeSqlIdent($field);
+            if ($field !== false) {
+                $safeConfig[] = '`'.$field.'`';
+            }
+        }
+        $tablef  = implode(",",$safeConfig);
+        $query = "SELECT `".$this->id_field."` AS extension, `".$this->name_field."` AS name, $tablef, $joinedf FROM queues_config $joinedj WHERE 1=1 ";
 
         $astdb = $this->get_astdb_qpenalty($f3);
 
@@ -554,6 +580,10 @@ class queues extends rest {
         $joinfields=array();
 
         foreach($this->details_fields as $field) {
+           $field = security::safeSqlKeyword($field);
+           if ($field === false) {
+               continue;
+           }
            $addfields[$field]="IFNULL(q$i.data,'') AS `$field`";
            $joinfields[$field]=" LEFT JOIN queues_details q$i on q$i.id=extension AND q$i.keyword='$field' ";
            $i++;
@@ -562,8 +592,19 @@ class queues extends rest {
         $joinedf = implode(",",$addfields);
         $joinedj = implode(" ",$joinfields);
 
-        $tablef  = implode(",",$this->config_fields);
-        $query = "SELECT ".$this->id_field." AS extension, ".$this->name_field." AS name, $tablef, $joinedf FROM queues_config $joinedj WHERE ".$this->search_field." LIKE ?";
+        $safeConfig = array();
+        foreach($this->config_fields as $field) {
+            $field = security::safeSqlIdent($field);
+            if ($field !== false) {
+                $safeConfig[] = '`'.$field.'`';
+            }
+        }
+        $searchField = security::safeSqlIdent($this->search_field);
+        if ($searchField === false) {
+            $searchField = 'descr';
+        }
+        $tablef  = implode(",",$safeConfig);
+        $query = "SELECT `".$this->id_field."` AS extension, `".$this->name_field."` AS name, $tablef, $joinedf FROM queues_config $joinedj WHERE `".$searchField."` LIKE ?";
 
         $astdb = $this->get_astdb_qpenalty($f3);
 
@@ -734,10 +775,13 @@ class queues extends rest {
             }
             $EXTEN = $requested;
         } else {
-            $idfield = $this->id_field;
-            $query = "SELECT cast($idfield AS unsigned)+1 AS extension FROM queues_config mo WHERE NOT EXISTS ";
-            $query.= "(SELECT NULL FROM queues_config mi WHERE cast(mi.$idfield AS unsigned) = CAST(mo.$idfield AS unsigned)+ 1) ";
-            $query.= "ORDER BY CAST($idfield AS unsigned) LIMIT 1";
+            $idfield = security::safeSqlIdent($this->id_field);
+            if ($idfield === false) {
+                $idfield = 'extension';
+            }
+            $query = "SELECT cast(`$idfield` AS unsigned)+1 AS extension FROM queues_config mo WHERE NOT EXISTS ";
+            $query.= "(SELECT NULL FROM queues_config mi WHERE cast(mi.`$idfield` AS unsigned) = CAST(mo.`$idfield` AS unsigned)+ 1) ";
+            $query.= "ORDER BY CAST(`$idfield` AS unsigned) LIMIT 1";
             $rows  = $db->exec($query);
             $EXTEN = isset($rows[0]['extension']) ? $rows[0]['extension'] : '';
             if($EXTEN=='') { $EXTEN=$this->initial_exten_n; }
@@ -836,7 +880,7 @@ class queues extends rest {
 
             // Delete from queues table using SQL Mapper
             try {
-                $this->data->erase($this->id_field."=".$oneid);
+                $this->data->erase(array($this->id_field.'=?', $oneid));
             } catch(\PDOException $e) {
                 $msg  = $e->getMessage();
                 $code = $e->getCode();
@@ -849,8 +893,18 @@ class queues extends rest {
         }
 
         // Delete data from queues_details table
+        $clean_ids = array();
+        foreach($allids as $oneid) {
+            $oneid = trim((string)$oneid);
+            if ($oneid !== '') {
+                $clean_ids[] = $oneid;
+            }
+        }
+        $repl = implode(',', array_fill(0, count($clean_ids), '?'));
         try {
-            $db->exec("DELETE FROM queues_details WHERE id IN (?)",array(1=>$allids));
+            if ($repl !== '') {
+                $db->exec("DELETE FROM queues_details WHERE id IN ($repl)", $clean_ids);
+            }
         } catch(\PDOException $e) {
             $msg  = $e->getMessage();
             $code = $e->getCode();
