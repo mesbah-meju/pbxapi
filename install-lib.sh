@@ -3604,7 +3604,7 @@ configure_security_monitor() {
   cp -a "$timer" /etc/systemd/system/automasapi-security.timer
   systemctl daemon-reload >/dev/null 2>&1 || true
   systemctl enable --now automasapi-security.timer >/dev/null 2>&1 || true
-  log "Enabled automasapi-security.timer"
+  log "Enabled automasapi-security.timer with a 15-minute monitor timeout"
 }
 
 audit_asterisk_exposure() {
@@ -3636,7 +3636,11 @@ audit_filesystem_security() {
     log "WARNING: unowned PHP left in place: $file"
   done < <(find /var/www/html -xdev -type f -name '*.php' \( -nouser -o -nogroup \) -print0 2>/dev/null)
   if command -v rpm >/dev/null 2>&1; then
-    rpm -Va 2>/dev/null | awk '$NF ~ /^\/var\/www\/html\// {print}' | head -n 50 >>"$report" || true
+    if command -v timeout >/dev/null 2>&1; then
+      timeout --kill-after=5 60 rpm -Va 2>/dev/null | awk '$NF ~ /^\/var\/www\/html\// {print}' | head -n 50 >>"$report" || true
+    else
+      rpm -Va 2>/dev/null | awk '$NF ~ /^\/var\/www\/html\// {print}' | head -n 50 >>"$report" || true
+    fi
   fi
   if find "$APP_ROOT" -maxdepth 0 -user root >/dev/null 2>&1; then
     log "Application code remains root-owned"

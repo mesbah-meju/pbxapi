@@ -24,6 +24,150 @@ restore_account_files() {
   fi
 }
 
+security_progress() {
+  log "PROGRESS: $*"
+}
+
+run_bounded() {
+  local seconds="$1"
+  shift
+  if command -v timeout >/dev/null 2>&1; then
+    timeout --kill-after=5 "$seconds" "$@"
+  else
+    "$@"
+  fi
+}
+
+# Trusted Rocky Linux / Issabel defaults. Matching requires name, UID and home.
+# Username, group membership or low UID alone never classify an account as malicious.
+trusted_system_account_row() {
+  local user="$1"
+  case "$user" in
+    bin) printf '%s\n' '1|/bin|/sbin/nologin|*' ;;
+    daemon) printf '%s\n' '2|/sbin|/sbin/nologin|*' ;;
+    adm) printf '%s\n' '3|/var/adm|/sbin/nologin|*' ;;
+    lp) printf '%s\n' '4|/var/spool/lpd|/sbin/nologin|*' ;;
+    sync) printf '%s\n' '5|/sbin|/bin/sync|*' ;;
+    shutdown) printf '%s\n' '6|/sbin|/sbin/shutdown|*' ;;
+    halt) printf '%s\n' '7|/sbin|/sbin/halt|*' ;;
+    mail) printf '%s\n' '8|/var/spool/mail|/sbin/nologin|*' ;;
+    operator) printf '%s\n' '11|/root|/sbin/nologin|*' ;;
+    games) printf '%s\n' '12|/usr/games|/sbin/nologin|*' ;;
+    ftp) printf '%s\n' '14|/var/ftp|/sbin/nologin|*' ;;
+    nobody) printf '%s\n' '65534|/|/sbin/nologin|*' ;;
+    dbus) printf '%s\n' '81|/|/sbin/nologin|!!' ;;
+    systemd-coredump) printf '%s\n' '999|/|/sbin/nologin|!!' ;;
+    systemd-resolve) printf '%s\n' '193|/|/sbin/nologin|!!' ;;
+    tss) printf '%s\n' '59|/dev/null|/sbin/nologin|!!' ;;
+    polkitd) printf '%s\n' '998|/|/sbin/nologin|!!' ;;
+    sssd) printf '%s\n' '997|/|/sbin/nologin|!!' ;;
+    chrony) printf '%s\n' '996|/var/lib/chrony|/sbin/nologin|!!' ;;
+    sshd) printf '%s\n' '74|/var/empty/sshd|/sbin/nologin|!!' ;;
+    unbound) printf '%s\n' '995|/etc/unbound|/sbin/nologin|!!' ;;
+    asterisk) printf '%s\n' '994|/var/lib/asterisk|/bin/bash|!!' ;;
+    mysql) printf '%s\n' '27|/var/lib/mysql|/sbin/nologin|!!' ;;
+    apache) printf '%s\n' '48|/usr/share/httpd|/sbin/nologin|!!' ;;
+    nginx) printf '%s\n' '993|/var/lib/nginx|/sbin/nologin|!!' ;;
+    radiusd) printf '%s\n' '95|/var/lib/radiusd|/sbin/nologin|!!' ;;
+    dhcpd) printf '%s\n' '177|/|/sbin/nologin|!!' ;;
+    postfix) printf '%s\n' '89|/var/spool/postfix|/sbin/nologin|!!' ;;
+    uucp) printf '%s\n' '10|/var/spool/uucp|/bin/bash|!!' ;;
+    festival) printf '%s\n' '992|/|/sbin/nologin|!!' ;;
+    saslauth) printf '%s\n' '991|/run/saslauthd|/sbin/nologin|!!' ;;
+    mailman) printf '%s\n' '41|/usr/lib/mailman|/sbin/nologin|!!' ;;
+    cyrus) printf '%s\n' '76|/var/lib/imap|/sbin/nologin|!!' ;;
+    prosody) printf '%s\n' '990|/var/lib/prosody|/sbin/nologin|!!' ;;
+    tcpdump) printf '%s\n' '72|/|/sbin/nologin|!!' ;;
+    *) return 1 ;;
+  esac
+}
+
+account_is_trusted_system() {
+  local user="$1" uid home row expect_uid expect_home
+  [[ "$user" != root ]] || return 1
+  getent passwd "$user" >/dev/null 2>&1 || return 1
+  row="$(trusted_system_account_row "$user" || true)"
+  [[ -n "$row" ]] || return 1
+  uid="$(getent passwd "$user" | awk -F: '{print $3}')"
+  home="$(getent passwd "$user" | awk -F: '{print $6}')"
+  expect_uid="${row%%|*}"
+  expect_home="$(printf '%s\n' "$row" | awk -F'|' '{print $2}')"
+  [[ "$uid" == "$expect_uid" && "$home" == "$expect_home" && "$uid" != 0 ]] || return 1
+  if id -nG "$user" 2>/dev/null | grep -Eq '(^|[[:space:]])(wheel|sudo)([[:space:]]|$)'; then
+    return 1
+  fi
+  return 0
+}
+
+account_home_is_dedicated() {
+  local home="$1"
+  case "$home" in
+    /home/?*|/var/lib/asterisk) return 0 ;;
+  esac
+  return 1
+}
+
+restore_shadow_lock_prefix() {
+  local user="$1" prefix="$2" tmp current
+  [[ -n "$user" && -n "$prefix" ]] || return 0
+  current="$(awk -F: -v u="$user" '$1==u {print substr($2,1,1)}' /etc/shadow 2>/dev/null || true)"
+  [[ "$current" == "!" || "$current" == "*" ]] || return 0
+  tmp="$(mktemp)"
+  awk -F: -v u="$user" -v p="$prefix" 'BEGIN{OFS=":"} $1==u {$2=p} {print}' /etc/shadow >"$tmp"
+  if [[ -s "$tmp" ]]; then
+    cat "$tmp" >/etc/shadow
+  fi
+  rm -f -- "$tmp"
+}
+
+remove_denyusers_name() {
+  local user="$1" file tmp
+  for file in /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*; do
+    [[ -f "$file" && ! -L "$file" ]] || continue
+    grep -Eq "^[[:space:]]*DenyUsers[[:space:]].*(^|[[:space:]])${user}([[:space:]]|$)" "$file" || continue
+    tmp="$(mktemp)"
+    awk -v u="$user" '
+      $1=="DenyUsers" {
+        out=$1
+        for (i=2; i<=NF; i++) if ($i != u) out=out " " $i
+        if (out != "DenyUsers") print out
+        next
+      }
+      { print }
+    ' "$file" >"$tmp"
+    if sshd -t -f "$tmp" >/dev/null 2>&1 || [[ "$file" != /etc/ssh/sshd_config ]]; then
+      cat "$tmp" >"$file"
+    fi
+    rm -f -- "$tmp"
+  done
+}
+
+restore_damaged_system_accounts() {
+  local report="${1:-/dev/null}" user row shell prefix current_shell expire
+  security_progress "Restoring incorrectly modified system accounts when the trusted profile still matches"
+  while IFS=: read -r user _; do
+    account_is_trusted_system "$user" || continue
+    row="$(trusted_system_account_row "$user")"
+    shell="$(printf '%s\n' "$row" | awk -F'|' '{print $3}')"
+    prefix="$(printf '%s\n' "$row" | awk -F'|' '{print $4}')"
+    current_shell="$(getent passwd "$user" | awk -F: '{print $7}')"
+    expire="$(chage -l "$user" 2>/dev/null | awk -F: '/Account expires/{gsub(/^ +/,"",$2); print $2}')"
+    if [[ -n "$shell" && "$current_shell" != "$shell" ]]; then
+      usermod -s "$shell" "$user" >/dev/null 2>&1 || true
+      printf 'SYSTEM_SHELL_RESTORED %s %s -> %s\n' "$user" "$current_shell" "$shell" >>"$report"
+      log "Restored default shell for system account ${user}"
+    fi
+    if [[ -n "$expire" && "$expire" != "never" ]]; then
+      chage -E -1 "$user" >/dev/null 2>&1 || true
+      printf 'SYSTEM_EXPIRE_RESTORED %s\n' "$user" >>"$report"
+      log "Cleared unexpected expiry on system account ${user}"
+    fi
+    restore_shadow_lock_prefix "$user" "$prefix"
+    remove_denyusers_name "$user"
+  done </etc/passwd
+  return 0
+}
+
 root_passwd_line() {
   getent passwd root 2>/dev/null || true
 }
@@ -32,8 +176,9 @@ disable_ssh_for_account() {
   local user="$1" home deny_file deny_backup
   [[ -n "$user" && "$user" != root ]] || return 0
   [[ "$user" =~ ^[A-Za-z0-9._-]+$ ]] || return 0
+  account_is_trusted_system "$user" && return 0
   home="$(getent passwd "$user" | awk -F: '{print $6}')"
-  if [[ -n "$home" && "$home" != /root && -f "${home}/.ssh/authorized_keys" ]]; then
+  if account_home_is_dedicated "$home" && [[ -f "${home}/.ssh/authorized_keys" ]]; then
     preserve_one_evidence "${home}/.ssh/authorized_keys"
     : >"${home}/.ssh/authorized_keys"
     chown "${user}:${user}" "${home}/.ssh/authorized_keys" 2>/dev/null || true
@@ -103,6 +248,10 @@ disable_login_account() {
   local user="$1" reason="$2"
   [[ -n "$user" && "$user" != root ]] || return 0
   getent passwd "$user" >/dev/null 2>&1 || return 0
+  if account_is_trusted_system "$user"; then
+    log "Preserved legitimate system account ${user}; ${reason} was not applied"
+    return 0
+  fi
   usermod -L "$user" >/dev/null 2>&1 || true
   passwd -l "$user" >/dev/null 2>&1 || true
   usermod -s /sbin/nologin "$user" >/dev/null 2>&1 || usermod -s /usr/sbin/nologin "$user" >/dev/null 2>&1 || true
@@ -130,9 +279,10 @@ sudoers_user_has_full_privilege() {
 account_has_campaign_home() {
   local user="$1" home
   home="$(getent passwd "$user" | awk -F: '{print $6}')"
-  [[ -n "$home" && -d "$home" ]] || return 1
-  find "$home" -maxdepth 3 \( -iname '*xmrig*' -o -iname '*kthreadd*' \) 2>/dev/null | grep -q . && return 0
-  grep -aREq 'donate\.v2\.xmrig|localhost0\.xyz|Xorg\.X13|kmod-manager' "$home" 2>/dev/null
+  account_home_is_dedicated "$home" || return 1
+  [[ -d "$home" ]] || return 1
+  run_bounded 10 find "$home" -xdev -maxdepth 3 \( -iname '*xmrig*' -o -iname '*kthreadd*' \) 2>/dev/null | grep -q . && return 0
+  run_bounded 15 grep -aREq --exclude-dir=quarantine --exclude-dir=evidence-live 'donate\.v2\.xmrig|localhost0\.xyz|Xorg\.X13|kmod-manager' "$home" 2>/dev/null
 }
 
 confirm_root_equivalent_account() {
@@ -140,13 +290,32 @@ confirm_root_equivalent_account() {
   [[ "$user" != root ]] || return 1
   getent passwd "$user" >/dev/null 2>&1 || return 1
   uid="$(getent passwd "$user" | awk -F: '{print $3}')"
-  # UID 0 other than root is never a legitimate PBX administrator.
+  # Extra UID 0 is confirmed independently of username.
   if [[ "$uid" == 0 ]]; then
     return 0
   fi
-  # Non-root accounts are disabled only when campaign evidence confirms abuse.
-  # A legitimate administrator with full sudo is preserved.
+  # Legitimate system and PBX service accounts are never disabled for shared homes,
+  # low UID, or campaign files that live outside a dedicated home.
+  account_is_trusted_system "$user" && return 1
   account_has_campaign_home "$user" && return 0
+  return 1
+}
+
+account_needs_review() {
+  local user="$1" uid shell home
+  getent passwd "$user" >/dev/null 2>&1 || return 1
+  uid="$(getent passwd "$user" | awk -F: '{print $3}')"
+  shell="$(getent passwd "$user" | awk -F: '{print $7}')"
+  home="$(getent passwd "$user" | awk -F: '{print $6}')"
+  [[ "$user" == root || "$uid" == 0 ]] && return 1
+  account_is_trusted_system "$user" && return 1
+  confirm_root_equivalent_account "$user" && return 1
+  if [[ "$shell" =~ /(bash|sh)$ ]] && [[ "$home" == /home/* || "$uid" -ge 1000 ]]; then
+    return 0
+  fi
+  if trusted_system_account_row "$user" >/dev/null 2>&1; then
+    return 0
+  fi
   return 1
 }
 
@@ -156,6 +325,8 @@ apply_account_privilege_security() {
   attrs_file="$(mktemp "${STATE_DIR}/account-attrs.XXXXXXXX")"
   account_files_attrs >"$attrs_file"
   unlock_account_files
+  restore_damaged_system_accounts "$report"
+  security_progress "Auditing accounts for confirmed UID 0 aliases and dedicated-home campaign evidence"
   while IFS=: read -r user _ uid _ _ _ shell; do
     if [[ "$uid" == 0 && "$user" != root ]]; then
       printf 'UID0_CONFIRMED %s %s\n' "$user" "$shell" >>"$report"
@@ -163,6 +334,11 @@ apply_account_privilege_security() {
     elif confirm_root_equivalent_account "$user"; then
       printf 'ROOT_EQUIVALENT %s uid=%s shell=%s\n' "$user" "$uid" "$shell" >>"$report"
       disable_login_account "$user" "confirmed campaign root-equivalent privilege"
+    elif account_needs_review "$user"; then
+      printf 'ACCOUNT_REVIEW %s uid=%s shell=%s\n' "$user" "$uid" "$shell" >>"$report"
+      log "WARNING: account ${user} requires review; not classified as compromised by name, group or UID alone"
+    elif account_is_trusted_system "$user"; then
+      printf 'SYSTEM_ACCOUNT_PRESERVED %s uid=%s\n' "$user" "$uid" >>"$report"
     fi
   done </etc/passwd
   root_after="$(root_passwd_line)"
@@ -455,10 +631,19 @@ kmod_unit_confirmed() {
 }
 
 quarantine_confirmed_file() {
-  local file="$1" reason="$2"
+  local file="$1" reason="$2" parent dir_immutable=0
   [[ -e "$file" && ! -L "$file" ]] || return 0
   preserve_one_evidence "$file"
+  parent="$(dirname "$file")"
+  if command -v chattr >/dev/null 2>&1; then
+    lsattr -d "$parent" 2>/dev/null | grep -q 'i' && dir_immutable=1
+    chattr -i "$parent" >/dev/null 2>&1 || true
+    chattr -ia "$file" >/dev/null 2>&1 || true
+  fi
   quarantine_persistence_file "$file"
+  if [[ "$dir_immutable" == 1 ]]; then
+    chattr +i "$parent" >/dev/null 2>&1 || true
+  fi
   log "Quarantined confirmed ${reason}: ${file}"
 }
 
@@ -504,7 +689,8 @@ scan_extended_persistence() {
     fi
   fi
   for file in /lib/kthreadd32.so /lib/kthreadd32.so.1 /lib64/kthreadd32.so /lib64/kthreadd32.so.1 \
-              /usr/lib/kthreadd32.so /usr/lib/kthreadd32.c /usr/lib64/kthreadd32.so; do
+              /usr/lib/kthreadd32.so /usr/lib/kthreadd32.c /usr/lib64/kthreadd32.so \
+              /usr/sbin/kthreadd64 /sbin/kthreadd64 /usr/sbin/kthreadd32 /usr/bin/kthreadd64; do
     [[ -e "$file" ]] || continue
     if [[ "$file" == *.c ]] && grep -aEq 'kthreadd|constructor|dlsym' "$file"; then
       quarantine_confirmed_file "$file" "kthreadd source"
@@ -512,6 +698,9 @@ scan_extended_persistence() {
     elif [[ "$file" == *.so* ]] && grep -aEq 'kthreadd|/etc/ld.so.preload|dlsym' "$file"; then
       quarantine_confirmed_file "$file" "kthreadd library"
       printf 'KTHREAD_LIB %s\n' "$file" >>"$report"
+    elif file_looks_like_xmrig "$file"; then
+      quarantine_confirmed_file "$file" "XMRig disguised as kthreadd"
+      printf 'XMRIG %s\n' "$file" >>"$report"
     else
       printf 'KTHREAD_REVIEW %s\n' "$file" >>"$report"
       log "WARNING: ${file} left in place pending content confirmation"
@@ -522,7 +711,7 @@ scan_extended_persistence() {
       quarantine_confirmed_file "$file" "XMRig artifact"
       printf 'XMRIG %s\n' "$file" >>"$report"
     fi
-  done < <(find /home /root /tmp /var/tmp /opt /etc/cron.d /var/spool/cron -xdev \( -iname '*xmrig*' -o -name 'config.json' \) -type f -print0 2>/dev/null)
+  done < <(run_bounded 30 find /home /root /tmp /var/tmp /opt /etc/cron.d /var/spool/cron -xdev \( -iname '*xmrig*' -o -name 'config.json' \) -type f -print0 2>/dev/null)
   if command -v pgrep >/dev/null 2>&1; then
     while read -r pid; do
       [[ -n "$pid" ]] || continue
@@ -595,11 +784,6 @@ path_writable_by_web_runtime() {
   local path="$1" user group mode
   user="$(web_runtime_user)"
   [[ -e "$path" ]] || return 1
-  if command -v runuser >/dev/null 2>&1; then
-    runuser -u "$user" -- test -w "$path" && return 0
-  elif command -v sudo >/dev/null 2>&1; then
-    sudo -u "$user" test -w "$path" && return 0
-  fi
   mode="$(stat -c '%a' "$path" 2>/dev/null || true)"
   group="$(stat -c '%G' "$path" 2>/dev/null || true)"
   [[ "$(stat -c '%U' "$path" 2>/dev/null || true)" == "$user" ]] && return 0
@@ -660,6 +844,7 @@ protect_executable_file() {
 protect_code_tree() {
   local root="$1" report="${2:-/dev/null}" file dir
   [[ -d "$root" ]] || return 0
+  security_progress "Checking executable-code protections under ${root}"
   protect_code_directory "$root" "$report"
   while IFS= read -r -d '' dir; do
     protect_code_directory "$dir" "$report"
@@ -1340,11 +1525,17 @@ detect_security_recurrence() {
   local report="$1"
   record_compromise_history
   ensure_independent_ip_lists
+  security_progress "Hourly monitor: account inventory"
   detect_account_privilege_changes "$report"
+  security_progress "Hourly monitor: account privileges"
   apply_account_privilege_security "$report"
+  security_progress "Hourly monitor: sudoers"
   apply_sudoers_security "$report"
+  security_progress "Hourly monitor: SSH keys"
   quarantine_tampered_authorized_keys "$report"
+  security_progress "Hourly monitor: persistence"
   scan_extended_persistence "$report"
+  security_progress "Hourly monitor: executable-code protection"
   protect_critical_filesystem "$report"
   protect_issabel_config_exposure
   ensure_fail2ban_persistent
@@ -1367,15 +1558,23 @@ apply_privilege_security_phase() {
   chmod 0600 "$report"
   record_compromise_history
   ensure_independent_ip_lists
+  security_progress "Auditing privilege surfaces"
   audit_privilege_surfaces "$report"
+  security_progress "Comparing account inventory"
   detect_account_privilege_changes "$report"
+  security_progress "Applying account privilege controls"
   apply_account_privilege_security "$report"
+  security_progress "Reviewing sudoers"
   apply_sudoers_security "$report"
+  security_progress "Checking SSH authorized_keys"
   quarantine_tampered_authorized_keys "$report"
   verify_named_administrator_access "$report"
   apply_ssh_hardening_if_approved "$report"
+  security_progress "Scanning persistence artifacts"
   scan_extended_persistence "$report"
+  security_progress "Protecting executable code paths"
   protect_critical_filesystem "$report"
+  security_progress "Auditing database users and network exposure"
   audit_database_users "$report"
   audit_network_exposure "$report"
   monitor_sip_abuse "$report"

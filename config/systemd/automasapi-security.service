@@ -5,5 +5,6 @@ After=network.target httpd.service fail2ban.service
 [Service]
 Type=oneshot
 ExecStart=/usr/local/sbin/automasapi-ctl security monitor
+TimeoutStartSec=15min
 Nice=10
 MemoryMax=128M
