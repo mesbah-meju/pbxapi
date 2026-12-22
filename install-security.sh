@@ -177,6 +177,7 @@ apply_account_privilege_security() {
   else
     log "Only root retains a usable UID 0 login"
   fi
+  return 0
 }
 
 strip_confirmed_sudoers_file() {
@@ -251,6 +252,7 @@ apply_sudoers_security() {
       fi
     fi
   done </etc/passwd
+  return 0
 }
 
 authorized_key_line_valid() {
@@ -314,6 +316,7 @@ quarantine_tampered_authorized_keys() {
     file="${home}/.ssh/authorized_keys"
     quarantine_one_authorized_keys "$report" "$file"
   done
+  return 0
 }
 
 named_admin_with_sudo() {
@@ -366,6 +369,7 @@ verify_named_administrator_access() {
   if getent passwd root | grep -Eq '/bin/bash|/bin/sh'; then
     log "Emergency console access for root is preserved"
   fi
+  return 0
 }
 
 ssh_hardening_approved() {
@@ -433,6 +437,7 @@ apply_ssh_hardening_if_approved() {
   systemctl reload sshd >/dev/null 2>&1 || systemctl reload ssh >/dev/null 2>&1 || true
   log "WARNING: restored sshd configuration after validation or reload failed"
   printf 'SSH_HARDENING_RESTORED\n' >>"$report"
+  return 0
 }
 
 preserve_one_evidence() {
@@ -558,6 +563,7 @@ scan_extended_persistence() {
       printf 'STARTUP_CAMPAIGN_REMOVED %s\n' "$file" >>"$report"
     fi
   done
+  return 0
 }
 
 pbx_runtime_writable_path() {
@@ -707,6 +713,7 @@ protect_critical_filesystem() {
   done
   log "Executable code directories were checked for ownership, group write, ACLs and writable parents"
   log "Writable PBX directories for recordings, uploads, configuration and caching were left unchanged"
+  return 0
 }
 
 mysql_audit_query() {
@@ -736,15 +743,18 @@ audit_database_users() {
           log "WARNING: MariaDB user ${user} has elevated privileges"
         fi
       done
+  return 0
 }
 
 audit_privilege_surfaces() {
-  local report="$1" user uid shell
+  local report="$1" user uid shell grp
   while IFS=: read -r user _ uid _ _ _ shell; do
     printf 'LINUX_ACCOUNT %s uid=%s shell=%s\n' "$user" "$uid" "$shell" >>"$report"
   done </etc/passwd
-  getent group wheel sudo 2>/dev/null | while read -r line; do
-    printf 'SUDO_GROUP %s\n' "$line" >>"$report"
+  for grp in wheel sudo; do
+    if getent group "$grp" >/dev/null 2>&1; then
+      printf 'SUDO_GROUP %s\n' "$(getent group "$grp")" >>"$report"
+    fi
   done
   mysql_audit_query "SELECT username FROM ampusers;" | while read -r user; do
     [[ -n "$user" ]] && printf 'ISSABEL_GUI_ACCOUNT %s\n' "$user" >>"$report"
@@ -762,6 +772,7 @@ audit_privilege_surfaces() {
     printf 'API_DB_USER %s\n' "$(read_config_value automasapi_db_user)" >>"$report"
     printf 'API_AUTH_USER %s\n' "$(read_config_value automasapi_auth_user)" >>"$report"
   fi
+  return 0
 }
 
 account_inventory_text() {
@@ -789,6 +800,7 @@ detect_account_privilege_changes() {
   fi
   cp -a "$current" "$previous"
   chmod 0600 "$previous"
+  return 0
 }
 
 audit_network_exposure() {
@@ -807,6 +819,7 @@ audit_network_exposure() {
   if declare -F detect_firewall_backend >/dev/null 2>&1; then
     printf 'FIREWALL_BACKEND %s\n' "$(detect_firewall_backend)" >>"$report"
   fi
+  return 0
 }
 
 monitor_sip_abuse() {
@@ -822,6 +835,7 @@ monitor_sip_abuse() {
   if command -v asterisk >/dev/null 2>&1; then
     asterisk -rx 'sip show peers' 2>/dev/null | awk 'tolower($0) ~ /unspecified|unknown/ {print}' | head -n 20 >>"$report" || true
   fi
+  return 0
 }
 
 network_restrictions_approved() {
@@ -882,6 +896,7 @@ ensure_independent_ip_lists() {
       chmod 0600 "$file"
     fi
   done
+  return 0
 }
 
 valid_admin_ip_entry() {
@@ -1043,6 +1058,7 @@ ensure_fail2ban_persistent() {
       fail2ban-client status >/dev/null 2>&1 || log "WARNING: Fail2ban health check failed"
     fi
   fi
+  return 0
 }
 
 host_has_unverified_compromise() {
@@ -1083,6 +1099,7 @@ record_compromise_history() {
   if [[ -f "${STATE_DIR}/host.previously_compromised" ]]; then
     chmod 0600 "${STATE_DIR}/host.previously_compromised"
   fi
+  return 0
 }
 
 host_recovery_verified() {
@@ -1120,6 +1137,7 @@ write_host_integrity_snapshot() {
     log "Integrity snapshot recorded after no remaining confirmed host compromise indicators"
   fi
   chmod 0600 "${STATE_DIR}/integrity.status" "$trusted" 2>/dev/null || true
+  return 0
 }
 
 compare_host_integrity_snapshot() {
@@ -1291,6 +1309,7 @@ protect_issabel_config_exposure() {
   fi
   rm -f -- "$body"
   log "Unauthenticated /admin/config.php access now requires server-side Issabel authentication"
+  return 0
 }
 
 verify_admin_and_pbx_health() {
@@ -1314,6 +1333,7 @@ verify_admin_and_pbx_health() {
   if command -v apachectl >/dev/null 2>&1 && apachectl configtest >/dev/null 2>&1; then
     printf 'APACHE_CONFIG_OK\n' >>"$report"
   fi
+  return 0
 }
 
 detect_security_recurrence() {
@@ -1337,6 +1357,7 @@ detect_security_recurrence() {
   if host_has_unverified_compromise; then
     send_security_alert "Security recurrence indicators remain on $(hostname 2>/dev/null || echo unknown)"
   fi
+  return 0
 }
 
 apply_privilege_security_phase() {
@@ -1366,4 +1387,5 @@ apply_privilege_security_phase() {
   send_security_alert "Automas host security phase completed on $(hostname 2>/dev/null || echo unknown)"
   log "Host privilege, persistence, SSH, filesystem and monitoring phase completed"
   log "WARNING: live containment is not a clean rebuild of a previously compromised server"
+  return 0
 }

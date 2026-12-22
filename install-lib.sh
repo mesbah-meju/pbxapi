@@ -3733,6 +3733,7 @@ apply_host_security_controls() {
   else
     write_integrity_baseline
   fi
+  return 0
 }
 
 theme_apply_overlay_files() {

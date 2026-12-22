@@ -36,7 +36,7 @@ mark_step() { mkdir -p "$STATE_DIR/steps"; touch "$STATE_DIR/steps/$1"; }
 step_done() { [[ -f "$STATE_DIR/steps/$1" ]]; }
 
 on_fail() {
-  local rc=$?
+  local rc="${1:-1}"
   log "Install failed (exit ${rc}). Resume: sudo bash ${PKG_DIR}/install.sh"
   log "Rollback remains available: sudo bash ${PKG_DIR}/rollback.sh --latest --confirm"
   exit "$rc"
@@ -304,7 +304,7 @@ main() {
   detect_runtime
   prepare_private_state
   acquire_lock
-  trap on_fail ERR
+  trap 'on_fail $?' ERR
 
   detect_os
   install_packages
@@ -387,6 +387,7 @@ apply_optional_theme() {
 cleanup_after_success() {
   cleanup_installer_artifacts "$PKG_DIR"
   prune_backups
+  log "Installation complete"
 }
 
 main "$@"
