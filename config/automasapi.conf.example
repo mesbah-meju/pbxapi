@@ -38,6 +38,17 @@ automasapi_cdr_maint_db_user=automasapi_maint
 automasapi_cdr_maint_db_pass=CHANGE_ME_CDR_MAINT_PASSWORD
 automasapi_cdr_repair_approval_token=CHANGE_ME_REPAIR_APPROVAL_TOKEN
 
+# Direct PBX CDR reports (/callsummary, /calllogs, /callrecording). Independent of the
+# Go CDR /cdr/* endpoints; both can be used at the same time.
+# install.sh / update.sh provision a read-only account (SELECT on cdr + CREATE TEMPORARY
+# TABLES) capped at max_connections concurrent report requests. Never use root here.
+automasapi_cdr_report_db_user=automasapi_report
+automasapi_cdr_report_db_pass=
+automasapi_cdr_report_max_connections=4
+# Largest date range (days) a single summary/logs request may scan. Capped at 366.
+automasapi_cdr_report_max_days=92
+automasapi_cdr_recording_dir=/var/spool/asterisk/monitor
+
 # Optional dedicated API credentials (in addition to Issabel AMI login)
 # automasapi_auth_user=erp
 # automasapi_auth_hash=CHANGE_ME_BCRYPT_HASH
@@ -48,7 +59,8 @@ automasapi_jwt_expires=3600
 automasapi_jwt_refresh_mult=24
 
 # Permissions granted on successful login
-automasapi_permissions=read,write,secrets,ami,dialplan,admin,reload
+# recordings: stream call recordings from /callrecording (admin implies it).
+automasapi_permissions=read,write,secrets,ami,dialplan,admin,reload,recordings
 
 # Optional comma-separated permitted dialplan contexts for API Originate.
 # Empty preserves existing context-based integrations; specify every approved context.

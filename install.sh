@@ -365,6 +365,7 @@ main() {
   apply_permissions
   provision_api_database
   provision_cdr_maintenance
+  provision_cdr_report_account
   bash "${PKG_DIR}/migrations/apply-schema.sh"
   apply_permissions
 

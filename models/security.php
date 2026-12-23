@@ -18,6 +18,10 @@ class security {
     const PERM_DIALPLAN = 'dialplan';
     const PERM_ADMIN = 'admin';
     const PERM_RELOAD = 'reload';
+    const PERM_RECORDINGS = 'recordings';
+
+    const CDR_REPORT_DEFAULT_MAX_DAYS = 92;
+    const CDR_REPORT_LIMIT_MAX_DAYS = 366;
 
     /**
      * Merge Automas + Issabel configuration and fail closed on required security settings.
@@ -111,6 +115,28 @@ class security {
         $f3->set('CDR_MAINT_DB_PASS', $maintPass);
         $f3->set('CDR_REPAIR_APPROVAL_TOKEN', $approvalToken);
 
+        // Read-only installer-managed account for direct PBX CDR reports.
+        // Separate from the API and Go CDR accounts so report load is capped independently.
+        $reportUser = self::confVal($conf, array('automasapi_cdr_report_db_user'));
+        $reportPass = self::confVal($conf, array('automasapi_cdr_report_db_pass'));
+        if (self::isPlaceholderSecret($reportUser) || strtolower($reportUser) === 'root') {
+            $reportUser = '';
+        }
+        if (self::isPlaceholderSecret($reportPass)) {
+            $reportPass = '';
+        }
+        $f3->set('CDR_REPORT_DB_USER', $reportUser);
+        $f3->set('CDR_REPORT_DB_PASS', $reportPass);
+        $f3->set('CDR_REPORT_MAX_DAYS', min(
+            self::CDR_REPORT_LIMIT_MAX_DAYS,
+            self::confInt($conf, array('automasapi_cdr_report_max_days'), self::CDR_REPORT_DEFAULT_MAX_DAYS, 1)
+        ));
+        $f3->set('CDR_RECORDING_DIR', rtrim(self::confVal(
+            $conf,
+            array('automasapi_cdr_recording_dir'),
+            '/var/spool/asterisk/monitor'
+        ), '/'));
+
         // Host-side maintenance enablement. Missing keys stay disabled. Installer
         // provisioning may enable the flag after creating secrets; ALTER still
         // requires an authenticated administrator and explicit client confirmation.
@@ -137,7 +163,8 @@ class security {
             self::confVal($conf, array('automasapi_permissions', 'pbxapipermissions')),
             array(
                 self::PERM_READ, self::PERM_WRITE, self::PERM_SECRETS,
-                self::PERM_AMI, self::PERM_DIALPLAN, self::PERM_ADMIN, self::PERM_RELOAD
+                self::PERM_AMI, self::PERM_DIALPLAN, self::PERM_ADMIN, self::PERM_RELOAD,
+                self::PERM_RECORDINGS
             )
         );
         $f3->set('API_DEFAULT_PERMISSIONS', $perms);

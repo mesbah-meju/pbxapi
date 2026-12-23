@@ -86,3 +86,41 @@ GRANT SELECT, ALTER ON asteriskcdrdb.cdr TO 'automasapi_maint'@'localhost';
 ```
 
 The normal API database user must not receive `ALTER`. Manual grant steps are only needed if `AUTOMASAPI_SKIP_CDR_MAINT=1` was set.
+
+## Direct PBX CDR reports
+
+These read-only endpoints compute call reports directly from the PBX `cdr` table. They run alongside the Go CDR `/cdr/*` endpoints and do not change those endpoints, their contract version, or their response format.
+
+| Method | Path | Purpose | Permission |
+|--------|------|---------|------------|
+| `GET` | `/pbxapi/callsummary` | Totals, status/direction breakdown, daily, hourly and per-extension figures | `read` |
+| `GET` | `/pbxapi/calllogs` | Paginated logical call list (`page`, `per_page` ≤ 100) | `read` |
+| `GET` | `/pbxapi/callrecording` | Stream or download (`download=1`) a call recording, with HTTP Range | `read` + `recordings` |
+| `GET` | `/pbxapi/calllivestatus` | Live extension state through the existing Issabel AMI account | `read` + `ami` |
+
+`admin` implies every permission, so tokens issued with the default permission list keep working.
+
+Shared summary/logs parameters: `extensions` (required, comma-separated digits, at most 200), `from` and `to` (`YYYY-MM-DD`), `direction` (`inbound`/`outbound`), `status` (`ANSWERED`, `NO ANSWER`, `BUSY`, `FAILED`, `CONGESTION`), and `search` or `number` (at most 64 characters).
+
+Load limits:
+
+- The date range is always bounded. Omitted dates default to the last `automasapi_cdr_report_max_days` days (default 92, maximum 366). Larger ranges return `422`.
+- Reports use their own account, capped at `automasapi_cdr_report_max_connections` concurrent connections (default 4). Excess requests return `429` with `Retry-After`.
+- Each statement is limited to 55 seconds where MariaDB/MySQL supports it. Temporary tables are per connection and dropped after each request.
+- Recording lookups are bounded to the `calldate` window encoded in the Asterisk `linkedid`, and never scan the recording directory tree.
+
+Recording access: the requested `extension` must be a party to the call, the file must resolve inside `automasapi_cdr_recording_dir`, only `wav`, `gsm`, `mp3` and `ogg` files are served, and each access is written to `security.log` as `recording_access`. Telephony WAV and GSM recordings are converted to PCM WAV for browser playback and cached for one hour in a private temporary directory.
+
+Errors return `{"success": false, "message": "...", "error": {"code": "...", "message": "..."}}`. Database error details are logged on the server and never returned to clients.
+
+### Report grants
+
+The installer applies these grants automatically:
+
+```sql
+GRANT SELECT ON asteriskcdrdb.cdr TO 'automasapi_report'@'localhost';
+GRANT CREATE TEMPORARY TABLES ON asteriskcdrdb.* TO 'automasapi_report'@'localhost';
+ALTER USER 'automasapi_report'@'localhost' WITH MAX_USER_CONNECTIONS 4;
+```
+
+The report account cannot modify real tables. Manual grant steps are only needed if `AUTOMASAPI_SKIP_CDR_REPORT=1` was set; then also set `automasapi_cdr_report_db_user` and `automasapi_cdr_report_db_pass`. Without those values the report endpoints return `503 cdr_report_unavailable` and never fall back to MySQL root.

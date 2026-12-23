@@ -38,7 +38,8 @@
     "backup_root": { "user": "root", "group": "root", "dir_mode": "0700", "file_mode": "0600" }
   },
   "php_readonly_paths": [
-    "/opt/automasapi"
+    "/opt/automasapi",
+    "/var/spool/asterisk/monitor"
   ],
   "php_writable_paths": [
     "/var/lib/automasapi/ratelimit",
@@ -157,6 +158,10 @@
     "GET /cdr/schema",
     "GET /cdr/db-repair/status",
     "POST /cdr/db-repair",
+    "GET /callsummary",
+    "GET /calllogs",
+    "GET /callrecording",
+    "GET /calllivestatus",
     "GET /extensions/statuses",
     "MAP /extensions",
     "MAP /trunks",
@@ -216,8 +221,13 @@
     "maintenance_grants": [
       "SELECT, ALTER ON asteriskcdrdb.cdr"
     ],
+    "report_grants": [
+      "SELECT ON asteriskcdrdb.cdr",
+      "CREATE TEMPORARY TABLES ON asteriskcdrdb.*",
+      "MAX_USER_CONNECTIONS automasapi_cdr_report_max_connections (default 4)"
+    ],
     "forbidden_roles": ["root", "mysql.sys"],
-    "notes": "Normal API DB account must not receive ALTER. install.sh and update.sh provision automasapi_cdr_maint_db_* plus a unique approval secret. Maintenance SELECT is required to inspect and verify primary-key and aggregation-index repair. Repair POST still requires admin JWT and explicit client confirmation."
+    "notes": "Normal API DB account must not receive ALTER. install.sh and update.sh provision automasapi_cdr_maint_db_* plus a unique approval secret. Maintenance SELECT is required to inspect and verify primary-key and aggregation-index repair. Repair POST still requires admin JWT and explicit client confirmation. install.sh and update.sh also provision the read-only automasapi_cdr_report_db_* account used by the direct PBX CDR reports (/callsummary, /calllogs, /callrecording); it is separate from the API and Go CDR accounts and is never MySQL root."
   },
   "legacy_migration": {
     "detect_path": "/var/www/html/pbxapi",

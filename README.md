@@ -66,7 +66,7 @@ sudo automasapi-ctl security scan
 See `docs/DISTRIBUTION.md` for GitHub release setup, private asset download (including PuTTY), and verification.  
 See `docs/INSTALL.md` for install, update, uninstall, rollback, and optional firewall approval.  
 See `docs/COMPATIBILITY.md` for ERP / e-commerce client compatibility notes.  
-See `docs/CDR_REPAIR.md` for CDR retrieval (`/cdr/records`, `/cdr/latest`, `/cdr/bounds`, `/cdr/schema`) and authenticated schema repair.  
+See `docs/CDR_REPAIR.md` for CDR retrieval (`/cdr/records`, `/cdr/latest`, `/cdr/bounds`, `/cdr/schema`), direct PBX CDR reports (`/callsummary`, `/calllogs`, `/callrecording`, `/calllivestatus`) and authenticated schema repair.  
 See `docs/RELEASE.md` for maintainer release packaging.  
 See `CHANGELOG.md` for release notes.
 

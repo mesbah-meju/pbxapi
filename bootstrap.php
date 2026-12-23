@@ -111,6 +111,38 @@ if ($maintUser !== '' && $maintPass !== '') {
     $f3->clear('CDR_MAINT_DB_FACTORY');
 }
 
+// Direct PBX CDR reports: dedicated read-only account (SELECT + CREATE TEMPORARY TABLES),
+// non-persistent so per-request temporary tables never leak between requests.
+$reportUser = $f3->get('CDR_REPORT_DB_USER');
+$reportPass = $f3->get('CDR_REPORT_DB_PASS');
+if ($reportUser !== '' && $reportPass !== '') {
+    $reportOptions = $cdrOptions;
+    $reportOptions[\PDO::ATTR_PERSISTENT] = false;
+    $reportOptions[\PDO::ATTR_DEFAULT_FETCH_MODE] = \PDO::FETCH_ASSOC;
+    $f3->set('CDR_REPORT_DB_FACTORY', function () use ($dbHost, $dbPort, $cdrDbName, $reportUser, $reportPass, $reportOptions) {
+        $lastError = null;
+        foreach (array('utf8mb4', 'utf8') as $charset) {
+            try {
+                return new \PDO(
+                    'mysql:host=' . $dbHost . ';port=' . $dbPort . ';dbname=' . $cdrDbName . ';charset=' . $charset,
+                    $reportUser,
+                    $reportPass,
+                    $reportOptions
+                );
+            } catch (\PDOException $e) {
+                $lastError = $e;
+                // Only retry for an unsupported client charset; auth/limit errors fail immediately.
+                if (stripos($e->getMessage(), 'charset') === false && stripos($e->getMessage(), 'character set') === false) {
+                    break;
+                }
+            }
+        }
+        throw $lastError;
+    });
+} else {
+    $f3->clear('CDR_REPORT_DB_FACTORY');
+}
+
 // Explicit deny-by-default routes (approved Automas API endpoints)
 $f3->map('/authenticate', 'authenticate');
 $f3->map('/authenticate/@id', 'authenticate');
@@ -124,6 +156,12 @@ $f3->route('GET /cdr/schema', 'cdr->schema');
 $f3->route('GET /cdr/db-repair/status', 'cdrrepair->status');
 $f3->route('POST /cdr/db-repair', 'cdrrepair->repair');
 $f3->map('/cdr', 'cdr');
+
+// Direct PBX CDR reports (read-only). Independent of the Go CDR /cdr/* contract above.
+$f3->route('GET /callsummary', 'callsummary->get');
+$f3->route('GET /calllogs', 'calllogs->get');
+$f3->route('GET /callrecording', 'callrecording->get');
+$f3->route('GET /calllivestatus', 'calllivestatus->get');
 
 // JSON root for API clients; HTML landing is served by public/index.html via Apache.
 if ($f3->get('ENABLE_HELP')) {

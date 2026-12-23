@@ -417,6 +417,11 @@ ensure_missing_config_keys() {
   append_config_key_if_missing "automasapi_cdr_maint_db_user" "automasapi_cdr_maint_db_user=automasapi_maint"
   append_config_key_if_missing "automasapi_cdr_maint_db_pass" "automasapi_cdr_maint_db_pass="
   append_config_key_if_missing "automasapi_cdr_repair_approval_token" "automasapi_cdr_repair_approval_token="
+  append_config_key_if_missing "automasapi_cdr_report_db_user" "automasapi_cdr_report_db_user=automasapi_report"
+  append_config_key_if_missing "automasapi_cdr_report_db_pass" "automasapi_cdr_report_db_pass="
+  append_config_key_if_missing "automasapi_cdr_report_max_connections" "automasapi_cdr_report_max_connections=4"
+  append_config_key_if_missing "automasapi_cdr_report_max_days" "automasapi_cdr_report_max_days=92"
+  append_config_key_if_missing "automasapi_cdr_recording_dir" "automasapi_cdr_recording_dir=/var/spool/asterisk/monitor"
   append_config_key_if_missing "automasapi_originate_contexts" "automasapi_originate_contexts="
   append_config_key_if_missing "automasapi_require_https" "automasapi_require_https=0"
   append_config_key_if_missing "automasapi_allowed_ips" "automasapi_allowed_ips="
@@ -570,6 +575,93 @@ provision_cdr_maintenance() {
     fi
   fi
   log "CDR maintenance account and grants are in place"
+}
+
+# Read-only account for direct PBX CDR reports (/callsummary, /calllogs, /callrecording).
+# SELECT on the cdr table plus CREATE TEMPORARY TABLES only; no INSERT/UPDATE/DELETE/ALTER
+# on real tables. MAX_USER_CONNECTIONS caps concurrent report load independently of the
+# API and Go CDR accounts.
+provision_cdr_report_account() {
+  local conf="${CONFIG_ROOT}/automasapi.conf"
+  [[ -f "$conf" ]] || die "Missing ${conf}"
+  if [[ "${AUTOMASAPI_SKIP_CDR_REPORT:-0}" == "1" ]]; then
+    log "Skipping CDR report account provisioning (AUTOMASAPI_SKIP_CDR_REPORT=1)"
+    return 0
+  fi
+
+  ensure_missing_config_keys
+
+  local report_user report_pass max_conn cdr_db rootpw
+  local generated_pass=0 user_exists=0 exists_rc=0
+  report_user="$(read_config_value automasapi_cdr_report_db_user)"
+  report_pass="$(read_config_value automasapi_cdr_report_db_pass)"
+  max_conn="$(read_config_value automasapi_cdr_report_max_connections)"
+  cdr_db="$(read_config_value automasapi_cdr_db_name)"
+  [[ -n "$cdr_db" ]] || cdr_db="asteriskcdrdb"
+
+  if is_placeholder_value "$report_user"; then
+    report_user="automasapi_report"
+    set_config_key_if_placeholder "automasapi_cdr_report_db_user" "$report_user"
+  fi
+  [[ "$report_user" =~ ^[A-Za-z0-9_]+$ ]] || die "Invalid automasapi_cdr_report_db_user"
+  [[ "$report_user" != "root" ]] || die "Refusing to use MySQL root as the CDR report user"
+  [[ "$report_user" != "$(read_config_value automasapi_db_user)" ]] \
+    || die "automasapi_cdr_report_db_user must differ from automasapi_db_user"
+  [[ "$report_user" != "$(read_config_value automasapi_cdr_maint_db_user)" ]] \
+    || die "automasapi_cdr_report_db_user must differ from automasapi_cdr_maint_db_user"
+  [[ "$cdr_db" =~ ^[A-Za-z0-9_]+$ ]] || die "Invalid automasapi_cdr_db_name"
+  if [[ ! "$max_conn" =~ ^[0-9]+$ ]] || (( max_conn < 1 || max_conn > 50 )); then
+    max_conn=4
+    set_config_key "automasapi_cdr_report_max_connections" "$max_conn"
+  fi
+
+  if is_placeholder_value "$report_pass"; then
+    report_pass="$(generate_secret)"
+    generated_pass=1
+  fi
+
+  rootpw="$(issabel_value mysqlrootpwd)"
+  [[ -n "$rootpw" ]] || die "mysqlrootpwd missing"
+
+  local esc_user esc_pass esc_db
+  esc_user="$(sql_escape "$report_user")"
+  esc_pass="$(sql_escape "$report_pass")"
+  esc_db="$(sql_escape "$cdr_db")"
+
+  mysql_root_query "$rootpw" "SELECT 1" >/dev/null || die "Unable to authenticate to MariaDB as root"
+
+  if mysql_user_exists "$rootpw" "$report_user"; then
+    user_exists=1
+  else
+    exists_rc=$?
+    [[ "$exists_rc" -ne 2 ]] || die "Unable to inspect the CDR report account"
+  fi
+
+  if [[ "$user_exists" -eq 0 ]]; then
+    mysql_root_sql "$rootpw" "CREATE USER '${esc_user}'@'localhost' IDENTIFIED BY '${esc_pass}'" \
+      || die "Unable to create the CDR report account"
+  elif [[ "$generated_pass" -eq 1 ]]; then
+    set_mysql_password "$rootpw" "$report_user" "$report_pass" \
+      || die "Unable to set the CDR report account password"
+  fi
+
+  mysql_root_sql "$rootpw" "GRANT SELECT ON \`${esc_db}\`.cdr TO '${esc_user}'@'localhost'" \
+    || die "Unable to grant CDR report SELECT permission"
+  mysql_root_sql "$rootpw" "GRANT CREATE TEMPORARY TABLES ON \`${esc_db}\`.* TO '${esc_user}'@'localhost'" \
+    || die "Unable to grant CDR report temporary-table permission"
+  if ! mysql_root_sql "$rootpw" "ALTER USER '${esc_user}'@'localhost' WITH MAX_USER_CONNECTIONS ${max_conn}" 2>/dev/null; then
+    mysql_root_sql "$rootpw" "GRANT USAGE ON *.* TO '${esc_user}'@'localhost' WITH MAX_USER_CONNECTIONS ${max_conn}" \
+      || log "WARNING: could not apply MAX_USER_CONNECTIONS to the CDR report account"
+  fi
+  mysql_root_sql "$rootpw" "FLUSH PRIVILEGES" >/dev/null || true
+
+  mysql_with_defaults "$report_user" "$report_pass" --batch --skip-column-names -e "SELECT 1 FROM cdr LIMIT 1" "$cdr_db" >/dev/null \
+    || die "CDR report account login failed; existing password was preserved"
+
+  if [[ "$generated_pass" -eq 1 ]]; then
+    set_config_key_if_placeholder "automasapi_cdr_report_db_pass" "$report_pass"
+  fi
+  log "CDR report account (read-only, max ${max_conn} connections) and grants are in place"
 }
 
 verify_package_integrity() {

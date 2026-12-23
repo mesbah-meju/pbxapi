@@ -10,6 +10,7 @@
 - Existing `/cdr/records` clients that omit `aggregate` and `collapse` still receive raw keyset pages; new fields such as `scanned_count` are additive
 - Go CDR clients may use `/cdr/schema`, `/cdr/latest`, `/cdr/bounds`, `aggregate=logical_sessions`, and `POST /cdr/db-repair` with `confirm=apply-cdr-schema-repair` after installer provisioning. The Go client does not send the server approval secret; that secret is not treated as client approval
 - SIP/trunk secrets returned to authenticated clients by default (no `include_secrets=1` required)
+- Direct PBX CDR report clients (call-report-api contract) use `/callsummary`, `/calllogs`, `/callrecording` and `/calllivestatus` with the same parameters and success payloads. These endpoints are independent of the Go CDR `/cdr/*` endpoints, and both can be used together. Report date ranges are bounded by `automasapi_cdr_report_max_days`; omitted dates default to that recent window
 
 ## Optional additions (non-breaking)
 
