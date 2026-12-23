@@ -113,5 +113,6 @@ $(document).ready(function() {
 {/if}
 <script src="{$WEBPATH}themes/{$THEMENAME}/js/theme.js"></script>
 <script src="{$WEBPATH}themes/{$THEMENAME}/js/automas-branding.js"></script>
+<script src="{$WEBPATH}themes/{$THEMENAME}/js/automas-dashboard.js"></script>
 </body>
 </html>

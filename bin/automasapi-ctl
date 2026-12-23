@@ -59,8 +59,9 @@ Usage: automasapi-ctl <command> [options]
 
   trusted-ip list|add|remove|status|enable|disable [addresses...]
   https enable|disable|status
-  security status|scan|monitor
+  security status|scan|monitor|report
   firewall status
+  admin status|prepare|verify
   theme install|update|status|restore|cleanup [--confirm]
 EOF
 }
@@ -244,7 +245,34 @@ cmd_security() {
       need_root
       run_security_monitor
       ;;
-    *) die "Usage: automasapi-ctl security status|scan [--quarantine]|monitor" ;;
+    report)
+      require_lib
+      if declare -F print_security_change_report >/dev/null 2>&1; then
+        print_security_change_report
+      else
+        die "Security change reporting is not available"
+      fi
+      ;;
+    *) die "Usage: automasapi-ctl security status|scan [--quarantine]|monitor|report" ;;
+  esac
+}
+
+cmd_admin() {
+  local action="${1:-status}"
+  require_lib
+  case "$action" in
+    status) admin_status ;;
+    prepare)
+      need_root
+      shift || true
+      admin_prepare "$@"
+      ;;
+    verify)
+      need_root
+      shift || true
+      admin_verify "$@"
+      ;;
+    *) die "Usage: automasapi-ctl admin status|prepare --user NAME --pubkey FILE|verify [--user NAME]" ;;
   esac
 }
 
@@ -291,6 +319,7 @@ main() {
     https) cmd_https "$@" ;;
     security) cmd_security "$@" ;;
     firewall) cmd_firewall "$@" ;;
+    admin) cmd_admin "$@" ;;
     theme) cmd_theme "$@" ;;
     -h|--help|help|"") usage ;;
     *) die "Unknown command: $cmd" ;;

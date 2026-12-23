@@ -38,13 +38,20 @@ sudo bash update.sh           # existing installation
 sudo automasapi-ctl health
 sudo automasapi-ctl trusted-ip status
 sudo automasapi-ctl security status
-# optional after named-admin SSH key access is verified:
+sudo automasapi-ctl security report
+# optional named administrator with an SSH key; sudo is never granted automatically:
+# sudo automasapi-ctl admin prepare --user opsadmin --pubkey /root/opsadmin.pub
+# sudo automasapi-ctl admin verify --user opsadmin
+# optional after a verified named-admin session:
 # sudo bash install.sh --apply-ssh-hardening
 # optional after independent AMI/MariaDB/SSH IPs are confirmed:
 # printf '%s\n' 203.0.113.10 >/var/lib/automasapi/install-state/approved-ssh-ips
 # printf '%s\n' 203.0.113.10 >/var/lib/automasapi/install-state/approved-ami-ips
 # printf '%s\n' 203.0.113.10 >/var/lib/automasapi/install-state/approved-mariadb-ips
 # sudo bash install.sh --apply-network-restrictions
+# optional after MariaDB/AMI inventories are reviewed:
+# sudo bash install.sh --apply-mariadb-hardening
+# sudo bash install.sh --apply-ami-hardening
 sudo automasapi-ctl security monitor
 sudo automasapi-ctl security scan
 # optional Issabel theme:

@@ -64,5 +64,6 @@
 <div id="automas-branding" hidden data-product="{$AUTOMAS_PRODUCT_NAME|escape}" data-company="{$AUTOMAS_COMPANY_NAME|escape}" data-about="{$AUTOMAS_ABOUT_LABEL|escape}" data-password="{$AUTOMAS_PASSWORD_LABEL|escape}" data-website="{$AUTOMAS_WEBSITE_LABEL|escape}" data-dashboard="{$AUTOMAS_DASHBOARD_HEADING|escape}" data-login="{$AUTOMAS_LOGIN_TEXT|escape}"></div>
 <script src="{$WEBPATH}themes/{$THEMENAME}/js/theme.js"></script>
 <script src="{$WEBPATH}themes/{$THEMENAME}/js/automas-branding.js"></script>
+<script src="{$WEBPATH}themes/{$THEMENAME}/js/automas-dashboard.js"></script>
 </body>
 </html>

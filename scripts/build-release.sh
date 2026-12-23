@@ -101,6 +101,7 @@ PRODUCTION_ROOT_FILES=(
   install.sh
   install-lib.sh
   install-security.sh
+  install-ops.sh
   update.sh
   upgrade.sh
   uninstall.sh

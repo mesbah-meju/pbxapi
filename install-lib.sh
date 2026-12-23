@@ -1202,7 +1202,7 @@ port_is_listening() {
 record_service_inventory() {
   mkdir -p "$STATE_DIR"
   {
-    echo "ssh=$(detect_ssh_port)"
+    echo "ssh=$(detect_ssh_ports 2>/dev/null | tr '\n' ',' | sed 's/,$//' || detect_ssh_port)"
     echo "http=$(detect_http_ports | tr '\n' ',' | sed 's/,$//')"
     detect_asterisk_ports
     echo "backend=$(detect_firewall_backend)"
@@ -2566,7 +2566,7 @@ theme_backup_managed_css() {
   tmp="$(mktemp -d)"
   mkdir -p "${tmp}/css"
   local rel
-  for rel in css/automas-modern.css css/overrides.css css/theme.css css/purple.css css/purple-login.css css/branding.css js/automas-login.js js/automas-branding.js js/theme.js js/neon-custom.js branding.php generate-branding.php branding.conf favicon.ico .htaccess .automas-theme-version; do
+  for rel in css/automas-modern.css css/overrides.css css/theme.css css/purple.css css/purple-login.css css/branding.css js/automas-login.js js/automas-branding.js js/automas-dashboard.js js/theme.js js/neon-custom.js branding.php generate-branding.php branding.conf favicon.ico .htaccess .automas-theme-version; do
     if [[ -f "${theme_dir}/${rel}" ]]; then
       mkdir -p "${tmp}/$(dirname "$rel")"
       cp -a "${theme_dir}/${rel}" "${tmp}/${rel}"
@@ -2707,7 +2707,7 @@ theme_copy_branding_helpers() {
   local dest="$1" src rel
   src="$(theme_package_dir || true)"
   [[ -n "$src" && -d "$dest" ]] || return 0
-  for rel in branding.php generate-branding.php branding.conf js/automas-branding.js js/automas-login.js css/automas-modern.css; do
+  for rel in branding.php generate-branding.php branding.conf js/automas-branding.js js/automas-dashboard.js js/automas-login.js css/automas-modern.css; do
     if [[ -f "${src}/${rel}" ]]; then
       mkdir -p "${dest}/$(dirname "$rel")"
       cp -a "${src}/${rel}" "${dest}/${rel}"
@@ -2738,7 +2738,7 @@ theme_apply_managed_assets() {
       cp -a "$file" "${dest}/${rel}"
     done < <(find "${src}/images" -type f \( -iname '*.png' -o -iname '*.gif' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.ico' -o -iname '*.svg' -o -iname '*.webp' \) -print0)
   fi
-  for rel in favicon.ico css/automas-modern.css js/automas-login.js js/automas-branding.js js/theme.js; do
+  for rel in favicon.ico css/automas-modern.css js/automas-login.js js/automas-branding.js js/automas-dashboard.js js/theme.js; do
     if [[ -f "${src}/${rel}" ]]; then
       mkdir -p "${dest}/$(dirname "$rel")"
       cp -a "${src}/${rel}" "${dest}/${rel}"
@@ -2787,7 +2787,7 @@ if ($assigns === '') {
     exit(1);
 }
 $payload = '<div id="automas-branding" hidden data-product="{$AUTOMAS_PRODUCT_NAME}" data-company="{$AUTOMAS_COMPANY_NAME}" data-about="{$AUTOMAS_ABOUT_LABEL}" data-password="{$AUTOMAS_PASSWORD_LABEL}" data-website="{$AUTOMAS_WEBSITE_LABEL}" data-dashboard="{$AUTOMAS_DASHBOARD_HEADING}" data-login="{$AUTOMAS_LOGIN_TEXT}"></div>';
-$script = '<script src="{$WEBPATH}themes/{$THEMENAME}/js/automas-branding.js"></script>';
+$script = '<script src="{$WEBPATH}themes/{$THEMENAME}/js/automas-branding.js"></script>' . "\n" . '<script src="{$WEBPATH}themes/{$THEMENAME}/js/automas-dashboard.js"></script>';
 $loginLogo = '<img src="{$WEBPATH}themes/{$THEMENAME}/{$AUTOMAS_LOGO_LOGIN}" alt="{$AUTOMAS_COMPANY_NAME}" />';
 $sidebarLogo = '<img src="{$WEBPATH}themes/{$THEMENAME}/{$AUTOMAS_LOGO_SIDEBAR}" width="120" alt="{$AUTOMAS_COMPANY_NAME}" />';
 
@@ -2858,6 +2858,14 @@ function automas_ensure_payload($html, $payload, $script) {
             $html = preg_replace('/<\/body>/i', $script . "\n</body>", $html, 1);
         } else {
             $html .= "\n" . $script . "\n";
+        }
+    }
+    if (strpos($html, 'js/automas-dashboard.js') === false) {
+        $dash = '<script src="{$WEBPATH}themes/{$THEMENAME}/js/automas-dashboard.js"></script>';
+        if (stripos($html, '</body>') !== false) {
+            $html = preg_replace('/<\/body>/i', $dash . "\n</body>", $html, 1);
+        } else {
+            $html .= "\n" . $dash . "\n";
         }
     }
     return $html;
@@ -4065,6 +4073,17 @@ elif [[ -f "${SHARE_ROOT}/install-security.sh" ]]; then
 elif [[ -f "${APP_ROOT}/install-security.sh" ]]; then
   # shellcheck disable=SC1091
   source "${APP_ROOT}/install-security.sh"
+fi
+
+if [[ -f "$(dirname "${BASH_SOURCE[0]}")/install-ops.sh" ]]; then
+  # shellcheck disable=SC1091
+  source "$(dirname "${BASH_SOURCE[0]}")/install-ops.sh"
+elif [[ -f "${SHARE_ROOT}/install-ops.sh" ]]; then
+  # shellcheck disable=SC1091
+  source "${SHARE_ROOT}/install-ops.sh"
+elif [[ -f "${APP_ROOT}/install-ops.sh" ]]; then
+  # shellcheck disable=SC1091
+  source "${APP_ROOT}/install-ops.sh"
 fi
 
 theme_restore_managed_css() {

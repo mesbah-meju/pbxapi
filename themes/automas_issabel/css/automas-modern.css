@@ -794,6 +794,16 @@ body.app-screen .app-header {
   }
 }
 
+/* Promotional Issabel banners and unused optional-module nags.
+   Security alerts, GPL attribution and native PBX widgets stay visible. */
+a[href*="patreon.com"],
+a[href*="bounty.issabel.org"],
+a[href*="issabel.guru"],
+.issabel-promo,
+.patreon-banner {
+  display: none !important;
+}
+
 @media (max-width: 768px) {
   body.login-page,
   body.login-screen {

@@ -46,7 +46,7 @@ Published GitHub releases contain only the installable archive and its SHA-256 c
 ```bash
 sudo bash install.sh     # fresh; enables the public API automatically
 sudo bash update.sh      # existing
-sudo automasapi-ctl …    # version|status|health|update|rollback|trusted-ip|https|security|firewall|theme
+sudo automasapi-ctl …    # version|status|health|update|rollback|trusted-ip|https|security|firewall|admin|theme
 bash verify-release.sh   # integrity
 ```
 

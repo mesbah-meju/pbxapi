@@ -104,7 +104,7 @@ repair_broken_deploy() {
 
 deploy_management_files() {
   mkdir -p "$SHARE_ROOT/migrations" "$SHARE_ROOT/config/fail2ban/filter.d" "$SHARE_ROOT/config/fail2ban/jail.d"
-  for helper in install.sh install-lib.sh install-security.sh update.sh upgrade.sh uninstall.sh rollback.sh verify-release.sh; do
+  for helper in install.sh install-lib.sh install-security.sh install-ops.sh update.sh upgrade.sh uninstall.sh rollback.sh verify-release.sh; do
     [[ -f "${PKG_DIR}/${helper}" ]] && cp -a "${PKG_DIR}/${helper}" "${SHARE_ROOT}/${helper}"
   done
   cp -a "${PKG_DIR}/VERSION" "${SHARE_ROOT}/VERSION"
@@ -147,6 +147,7 @@ deploy_files() {
   cp -a "${PKG_DIR}/manifest.json" "${APP_ROOT}/manifest.json"
   cp -a "${PKG_DIR}/install-lib.sh" "${APP_ROOT}/install-lib.sh"
   [[ -f "${PKG_DIR}/install-security.sh" ]] && cp -a "${PKG_DIR}/install-security.sh" "${APP_ROOT}/install-security.sh"
+  [[ -f "${PKG_DIR}/install-ops.sh" ]] && cp -a "${PKG_DIR}/install-ops.sh" "${APP_ROOT}/install-ops.sh"
   [[ -f "${PKG_DIR}/rollback.sh" ]] && cp -a "${PKG_DIR}/rollback.sh" "${APP_ROOT}/rollback.sh"
 
   if [[ "$PUBLIC_NAME" == "pbxapi" && -d "$PUBLIC_ROOT" ]]; then
@@ -249,7 +250,7 @@ activate() {
 
 usage() {
   cat <<EOF
-Usage: $0 [--public-name NAME] [--trusted-ip ADDR] [--enable-ip-filter] [--https] [--activate] [--apply-firewall] [--apply-ssh-hardening] [--apply-network-restrictions] [--migrate-apache-ips] [--with-automas-theme] [--remove-unused-themes] [--help]
+Usage: $0 [--public-name NAME] [--trusted-ip ADDR] [--enable-ip-filter] [--https] [--activate] [--apply-firewall] [--apply-ssh-hardening] [--apply-network-restrictions] [--apply-mariadb-hardening] [--apply-ami-hardening] [--migrate-apache-ips] [--with-automas-theme] [--remove-unused-themes] [--help]
 
 Fresh install defaults to public URL /pbxapi.
 Existing installations keep their current public URL.
@@ -263,6 +264,8 @@ Existing installations keep their current public URL.
   --apply-firewall       Record operator approval for optional disruptive firewall policy
   --apply-ssh-hardening  Disable root SSH and password login after named-admin key access is verified
   --apply-network-restrictions  Record approval for AMI/MariaDB/SSH network restrictions after independent trusted IPs are confirmed
+  --apply-mariadb-hardening  Remove unused remote MariaDB root grants after dependency inventory
+  --apply-ami-hardening  Bind AMI to localhost when no remote AMI usage is detected
   --migrate-apache-ips   Approve migrating existing Apache API IP restrictions
   --with-automas-theme   Install and activate the optional Automas Issabel theme
   --remove-unused-themes Remove unused Issabel themes after operator approval
@@ -288,6 +291,8 @@ main() {
       --apply-firewall) APPLY_FIREWALL=1; mkdir -p "$STATE_DIR"; touch "${STATE_DIR}/firewall.approved"; shift ;;
       --apply-ssh-hardening) APPLY_SSH_HARDENING=1; mkdir -p "$STATE_DIR"; touch "${STATE_DIR}/ssh.hardening.approved"; shift ;;
       --apply-network-restrictions) APPLY_NETWORK_RESTRICTIONS=1; mkdir -p "$STATE_DIR"; touch "${STATE_DIR}/network.restrictions.approved"; shift ;;
+      --apply-mariadb-hardening) APPLY_MARIADB_HARDENING=1; mkdir -p "$STATE_DIR"; touch "${STATE_DIR}/mariadb.hardening.approved"; shift ;;
+      --apply-ami-hardening) APPLY_AMI_HARDENING=1; mkdir -p "$STATE_DIR"; touch "${STATE_DIR}/ami.hardening.approved"; shift ;;
       --migrate-apache-ips) MIGRATE_APACHE_IPS=1; mkdir -p "$STATE_DIR"; touch "${STATE_DIR}/apache.migrate.approved"; shift ;;
       --with-automas-theme) INSTALL_AUTOMAS_THEME=1; shift ;;
       --remove-unused-themes) REMOVE_UNUSED_THEMES=1; mkdir -p "$STATE_DIR"; touch "${STATE_DIR}/theme.cleanup.approved"; shift ;;
@@ -387,6 +392,9 @@ apply_optional_theme() {
 cleanup_after_success() {
   cleanup_installer_artifacts "$PKG_DIR"
   prune_backups
+  if declare -F print_security_change_report >/dev/null 2>&1; then
+    print_security_change_report
+  fi
   log "Installation complete"
 }
 
