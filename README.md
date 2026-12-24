@@ -54,6 +54,11 @@ sudo automasapi-ctl security report
 # sudo bash install.sh --apply-ami-hardening
 sudo automasapi-ctl security monitor
 sudo automasapi-ctl security scan
+sudo automasapi-ctl security advisories          # vendor advisories, e.g. RLSA-2026:121604
+sudo automasapi-ctl security hardening status    # headers, ModSecurity (DetectionOnly), auditd, auth audit
+# optional after review; PHP/Asterisk/PBX packages are never patched automatically:
+# sudo automasapi-ctl security patch --advisory ID --confirm
+# sudo automasapi-ctl security allow ami add 203.0.113.20
 # optional Issabel theme:
 # sudo bash install.sh --with-automas-theme
 # sudo automasapi-ctl theme status

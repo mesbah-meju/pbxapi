@@ -104,7 +104,7 @@ repair_broken_deploy() {
 
 deploy_management_files() {
   mkdir -p "$SHARE_ROOT/migrations" "$SHARE_ROOT/config/fail2ban/filter.d" "$SHARE_ROOT/config/fail2ban/jail.d"
-  for helper in install.sh install-lib.sh install-security.sh install-ops.sh update.sh upgrade.sh uninstall.sh rollback.sh verify-release.sh; do
+  for helper in install.sh install-lib.sh install-security.sh install-ops.sh install-hardening.sh update.sh upgrade.sh uninstall.sh rollback.sh verify-release.sh; do
     [[ -f "${PKG_DIR}/${helper}" ]] && cp -a "${PKG_DIR}/${helper}" "${SHARE_ROOT}/${helper}"
   done
   cp -a "${PKG_DIR}/VERSION" "${SHARE_ROOT}/VERSION"
@@ -118,12 +118,18 @@ deploy_management_files() {
   [[ -f "${PKG_DIR}/config/systemd/automasapi-security.service" ]] && cp -a "${PKG_DIR}/config/systemd/automasapi-security.service" "${SHARE_ROOT}/config/systemd/automasapi-security.service"
   [[ -f "${PKG_DIR}/config/systemd/automasapi-security.timer" ]] && cp -a "${PKG_DIR}/config/systemd/automasapi-security.timer" "${SHARE_ROOT}/config/systemd/automasapi-security.timer"
   [[ -f "${PKG_DIR}/config/theme.conf.example" ]] && mkdir -p "${SHARE_ROOT}/config" && cp -a "${PKG_DIR}/config/theme.conf.example" "${SHARE_ROOT}/config/theme.conf.example"
+  if [[ -f "${PKG_DIR}/config/js/automas-jquery-backport.js" ]]; then
+    install -D -o root -g root -m 0644 "${PKG_DIR}/config/js/automas-jquery-backport.js" "${SHARE_ROOT}/config/js/automas-jquery-backport.js"
+  fi
   if [[ -d "${PKG_DIR}/themes/${THEME_NAME:-automas_issabel}" ]]; then
     mkdir -p "${SHARE_ROOT}/themes"
     rm -rf "${SHARE_ROOT}/themes/${THEME_NAME:-automas_issabel}"
     cp -a "${PKG_DIR}/themes/${THEME_NAME:-automas_issabel}" "${SHARE_ROOT}/themes/${THEME_NAME:-automas_issabel}"
   fi
-  install -m 0755 "${PKG_DIR}/bin/automasapi-ctl" "$CTL_PATH"
+  install -o root -g root -m 0755 "${PKG_DIR}/bin/automasapi-ctl" "$CTL_PATH"
+  if declare -F secure_privileged_installer_files >/dev/null 2>&1; then
+    secure_privileged_installer_files
+  fi
 }
 
 replace_legacy_if_needed() {
@@ -148,6 +154,7 @@ deploy_files() {
   cp -a "${PKG_DIR}/install-lib.sh" "${APP_ROOT}/install-lib.sh"
   [[ -f "${PKG_DIR}/install-security.sh" ]] && cp -a "${PKG_DIR}/install-security.sh" "${APP_ROOT}/install-security.sh"
   [[ -f "${PKG_DIR}/install-ops.sh" ]] && cp -a "${PKG_DIR}/install-ops.sh" "${APP_ROOT}/install-ops.sh"
+  [[ -f "${PKG_DIR}/install-hardening.sh" ]] && cp -a "${PKG_DIR}/install-hardening.sh" "${APP_ROOT}/install-hardening.sh"
   [[ -f "${PKG_DIR}/rollback.sh" ]] && cp -a "${PKG_DIR}/rollback.sh" "${APP_ROOT}/rollback.sh"
 
   if [[ "$PUBLIC_NAME" == "pbxapi" && -d "$PUBLIC_ROOT" ]]; then
@@ -250,7 +257,7 @@ activate() {
 
 usage() {
   cat <<EOF
-Usage: $0 [--public-name NAME] [--trusted-ip ADDR] [--enable-ip-filter] [--https] [--activate] [--apply-firewall] [--apply-ssh-hardening] [--apply-network-restrictions] [--apply-mariadb-hardening] [--apply-ami-hardening] [--migrate-apache-ips] [--with-automas-theme] [--remove-unused-themes] [--help]
+Usage: $0 [--public-name NAME] [--trusted-ip ADDR] [--enable-ip-filter] [--https] [--activate] [--apply-firewall] [--apply-ssh-hardening] [--apply-network-restrictions] [--apply-mariadb-hardening] [--apply-ami-hardening] [--migrate-apache-ips] [--with-automas-theme] [--remove-unused-themes] [--apply-advisory ID] [--skip-package-patching] [--enable-modsecurity-blocking] [--apply-csrf-enforcement] [--remove-external-scripts] [--help]
 
 Fresh install defaults to public URL /pbxapi.
 Existing installations keep their current public URL.
@@ -269,6 +276,11 @@ Existing installations keep their current public URL.
   --migrate-apache-ips   Approve migrating existing Apache API IP restrictions
   --with-automas-theme   Install and activate the optional Automas Issabel theme
   --remove-unused-themes Remove unused Issabel themes after operator approval
+  --apply-advisory ID    Approve one security advisory outside the auto-patch list (repeatable). PHP, Asterisk and other PBX runtime packages stay excluded
+  --skip-package-patching  Detect security advisories without installing any package this run
+  --enable-modsecurity-blocking  Approve ModSecurity blocking when automasapi_modsecurity=on (default stays DetectionOnly)
+  --apply-csrf-enforcement  Approve rejecting cross-origin GUI POSTs when automasapi_csrf_origin_check=enforce
+  --remove-external-scripts  Approve removing unallowlisted third-party <script src> references from web templates
 EOF
 }
 
@@ -284,6 +296,8 @@ main() {
   INSTALL_REQUIRE_HTTPS=""
   INSTALL_AUTOMAS_THEME=0
   REMOVE_UNUSED_THEMES=0
+  HARDENING_SKIP_PATCHING="${HARDENING_SKIP_PATCHING:-0}"
+  secure_package_source "$PKG_DIR"
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --help|-h) usage; exit 0 ;;
@@ -296,6 +310,16 @@ main() {
       --migrate-apache-ips) MIGRATE_APACHE_IPS=1; mkdir -p "$STATE_DIR"; touch "${STATE_DIR}/apache.migrate.approved"; shift ;;
       --with-automas-theme) INSTALL_AUTOMAS_THEME=1; shift ;;
       --remove-unused-themes) REMOVE_UNUSED_THEMES=1; mkdir -p "$STATE_DIR"; touch "${STATE_DIR}/theme.cleanup.approved"; shift ;;
+      --apply-advisory)
+        advisory_id_valid "${2:-}" || die "--apply-advisory requires an advisory ID such as RLSA-2026:121604"
+        mkdir -p "${STATE_DIR}/hardening/advisory-approved"
+        printf '%s\n' "$2" >"${STATE_DIR}/hardening/advisory-approved/$(advisory_state_name "$2")"
+        shift 2
+        ;;
+      --skip-package-patching) HARDENING_SKIP_PATCHING=1; shift ;;
+      --enable-modsecurity-blocking) mkdir -p "$STATE_DIR"; touch "${STATE_DIR}/modsecurity.blocking.approved"; shift ;;
+      --apply-csrf-enforcement) mkdir -p "$STATE_DIR"; touch "${STATE_DIR}/csrf.enforce.approved"; shift ;;
+      --remove-external-scripts) mkdir -p "$STATE_DIR"; touch "${STATE_DIR}/external-scripts.removal.approved"; shift ;;
       --public-name) requested_name="${2:-}"; shift 2 ;;
       --trusted-ip) INSTALL_TRUSTED_IPS+=("${2:-}"); shift 2 ;;
       --enable-ip-filter) INSTALL_ENABLE_IP_FILTER=1; shift ;;

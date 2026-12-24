@@ -90,3 +90,45 @@ automasapi_auth_max_attempts=5
 automasapi_auth_lock_seconds=300
 automasapi_max_body_size=1048576
 automasapi_max_upload_size=10485760
+
+# --- Audit remediation (install/update and hourly monitor) ---
+# Security advisories: detected from dnf updateinfo (vendor backports, never upstream version
+# strings). Only advisories whose packages are all in the auto list are installed during
+# install/update. PHP, Asterisk, Issabel, MariaDB, httpd, OpenSSH, glibc, systemd and kernel
+# packages are always excluded. Others: automasapi-ctl security patch --advisory ID --confirm
+automasapi_advisory_autopatch=1
+automasapi_advisory_auto_packages=shadow-utils
+automasapi_tracked_advisories=RLSA-2026:121604
+# Extra comma-separated package globs that must never be patched automatically.
+automasapi_advisory_protected_packages=
+# External scanner findings to verify against vendor changelogs, e.g. shadow-utils:CVE-2024-56433
+automasapi_scanner_findings=
+
+# ModSecurity + OWASP CRS: detect (DetectionOnly, default), off, or on.
+# on also requires install.sh --enable-modsecurity-blocking.
+automasapi_modsecurity=detect
+automasapi_modsecurity_audit_log_max_mb=50
+
+# Web root headers and session cookies (Issabel GUI and API).
+automasapi_session_samesite=Lax
+automasapi_frame_options=SAMEORIGIN
+automasapi_csp_report_only=1
+# Cross-origin GUI POST check: report (default), off, or enforce (needs --apply-csrf-enforcement).
+automasapi_csrf_origin_check=report
+# Set to 1 only when every client reaches the GUI over HTTPS.
+automasapi_hsts=0
+
+# Trusted AMI / MariaDB clients (comma-separated IPv4/IPv6 or CIDR). Merged into the
+# independent approved-ami-ips / approved-mariadb-ips lists; never removed automatically.
+# Manage with: automasapi-ctl security allow ami|mariadb list|add|remove
+automasapi_ami_trusted_ips=
+automasapi_mariadb_trusted_ips=
+
+# Append API-compatible security backports to legacy jQuery copies under /var/www/html.
+automasapi_js_backports=1
+# Comma-separated hosts allowed to serve <script src> to the GUI (e.g. cdn.example.com).
+automasapi_external_script_allow=
+
+# Authentication success/failure audit (no credentials or tokens are recorded).
+automasapi_auth_audit=1
+automasapi_auth_audit_alert_threshold=100

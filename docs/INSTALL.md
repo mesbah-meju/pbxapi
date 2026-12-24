@@ -51,6 +51,36 @@ Install and update also audit Linux, sudo, SSH, Issabel GUI, MariaDB, AMI, ARI, 
 
 Unauthenticated `/admin/config.php` access is blocked by Issabel server-side authentication. Unauthenticated handlers return HTTP 403, PBX secrets and the extension map are withheld, and the login page remains available. Authenticated Issabel GUI access is unchanged. Direct root SSH login and password authentication are disabled only after a named administrator with sudo and an approved SSH key is present, a separate working administrator session is verified, and the operator passes `--apply-ssh-hardening`. `automasapi-ctl admin prepare` can create the named account and install the key. Sudo is never granted automatically. Emergency console access stays available. SSH ports are detected from effective sshd configuration, included files and active listeners. Fail2ban and installer-managed firewall allows follow those ports, and port 22 is not opened unless it is in use. Firewall backend detection distinguishes firewalld, native nftables and iptables-nft compatibility, then applies additive IPv4 and IPv6 allows without flushing rules. API trusted IPs never grant SSH, AMI, or MariaDB access. Independent allowlists are `/var/lib/automasapi/install-state/approved-ssh-ips`, `approved-ami-ips`, and `approved-mariadb-ips`. A legacy `approved-admin-ips` file is used only when the matching independent list is empty. AMI, MariaDB, and SSH network restrictions stay unchanged until those independent lists contain addresses and `--apply-network-restrictions` is approved. After that approval, each service is limited to its own list plus localhost, and the current SSH client is added to the SSH list to prevent lockout. Unused MariaDB remote root grants are inventoried and removed only after `--apply-mariadb-hardening`. Local-only AMI can be bound to localhost after `--apply-ami-hardening` or approved network restrictions. SIP, RTP, WebRTC, IAX, HTTP, HTTPS, and ERP paths remain open. A failed firewall or SSH listener check restores the previous firewall state. Install and update print applied, pending and failed security changes. Install and update also restore root ownership and remove group, world, and ACL write from executable code directories, while leaving PBX runtime directories writable. Fail2ban is enabled and restarted if stopped. A trusted integrity baseline is not written on a previously compromised host unless `/var/lib/automasapi/install-state/recovery.verified` exists after verified clean recovery. Optional `automasapi_security_alert_url` sends external alerts when configured. Install and update finish only after administrator and PBX health checks succeed.
 
+## Audit remediation controls
+
+`install-hardening.sh` runs after the host security phase on every install and update, then again from the hourly `automasapi-security.timer`. Each step is verified independently. A failed step restores its previous state and is reported as `FAILED` without stopping the install. PHP, Asterisk and other PBX runtime packages are never upgraded, and Asterisk, MariaDB and active calls are never restarted. Apache and php-fpm are only gracefully reloaded after a successful configtest.
+
+| Control | Default | Approval needed for |
+|---|---|---|
+| Security advisories | Detect hourly; auto-patch `shadow-utils` advisories (RLSA-2026:121604) on install/update | Any other advisory: `automasapi-ctl security patch --advisory ID --confirm` or `--apply-advisory ID` |
+| ModSecurity + OWASP CRS | DetectionOnly, audit log capped at 50 MB | Blocking: `automasapi_modsecurity=on` plus `--enable-modsecurity-blocking` |
+| Web headers / cookies / CSP | Applied; CSP report-only | HSTS: `automasapi_hsts=1` |
+| CSRF origin check | Report to `/var/log/httpd/automas-csrf.log` | Enforcement: `automasapi_csrf_origin_check=enforce` plus `--apply-csrf-enforcement` |
+| jQuery backports | Applied to vulnerable copies | — |
+| External scripts | Inventory only | Removal: `--remove-external-scripts` |
+| Auditd rules | Applied and reloaded if missing | — |
+| AMI / MariaDB allowlists | Additive from config | AMI per-user ACLs: `--apply-ami-hardening`; firewall limits: `--apply-network-restrictions` |
+| Authentication audit | Hourly to `/var/log/automasapi/auth-audit.log` | — |
+
+Advisory status comes from `dnf updateinfo` and package changelogs. Rocky Linux backports fixes into the same upstream version with a new release number, so version strings are never compared. Add external scanner results as `automasapi_scanner_findings=package:CVE-ID,...`; `automasapi-ctl security advisories` then reports whether the installed build carries a vendor fix. Packages are patched with `dnf upgrade-minimal` with protected packages excluded. The previous builds are kept for rollback, and account checks run afterwards. `needs-restarting` output is only reported. Check status with `automasapi-ctl security advisories --refresh`.
+
+Header changes use `setifempty`, so stricter values that Issabel, modules or the API directory already send are kept. The API keeps `X-Frame-Options DENY` and `Referrer-Policy no-referrer`. Browsers send CSP violation reports to `POST <public path>/cspreport`. That endpoint is subject to the API trusted-IP filter when the filter is enabled.
+
+ModSecurity is installed only when Apache 2.4, at least 512 MB free on `/var/log`, at least 256 MB available memory and a passing configtest are confirmed. The vendor `mod_security.conf` is switched to DetectionOnly. Credentials, tokens, `Authorization` and session cookies are excluded from rule inspection and sanitized in the audit log.
+
+Rollback for these controls:
+
+```bash
+sudo automasapi-ctl security hardening rollback --confirm             # files only
+sudo automasapi-ctl security hardening rollback --packages --confirm  # also remove ModSecurity and undo advisory patches
+sudo automasapi-ctl security hardening apply --confirm                # re-enable later
+```
+
 AMI keeps the existing authenticated URLs and JSON response shape. Header injection, unsafe Originate arguments, arbitrary applications, and unsafe GetVar expressions are rejected. Optional `automasapi_originate_contexts` restricts requested contexts. Empty contexts preserve existing integrations.
 
 ## Update
@@ -81,6 +111,15 @@ sudo automasapi-ctl https status
 sudo automasapi-ctl security status
 sudo automasapi-ctl security report
 sudo automasapi-ctl security monitor
+sudo automasapi-ctl security advisories --refresh
+sudo automasapi-ctl security patch --advisory RLSA-2026:121604            # dry run
+sudo automasapi-ctl security patch --advisory RLSA-2026:121604 --confirm
+sudo automasapi-ctl security patch --advisory RLSA-2026:121604 --rollback --confirm
+sudo automasapi-ctl security hardening status
+sudo automasapi-ctl security allow ami list
+sudo automasapi-ctl security allow ami add 203.0.113.20
+sudo automasapi-ctl security allow mariadb add 203.0.113.30
+sudo automasapi-ctl security audit
 sudo automasapi-ctl firewall status
 sudo automasapi-ctl admin status
 # sudo automasapi-ctl admin prepare --user opsadmin --pubkey /root/opsadmin.pub
@@ -111,4 +150,4 @@ When the install replaced `/var/www/html/pbxapi`, uninstall restores the origina
 sudo bash rollback.sh --latest --confirm
 ```
 
-Updates and rollbacks keep the current trusted IP and HTTPS settings. `--restore-config` restores an earlier configuration snapshot.
+Updates and rollbacks keep the current trusted IP and HTTPS settings. `--restore-config` restores an earlier configuration snapshot. `--restore-hardening` restores files changed by the audit remediation controls. You can use it with `--latest` or `--backup`, or on its own. Add `--hardening-packages` to also remove ModSecurity and undo advisory patches.

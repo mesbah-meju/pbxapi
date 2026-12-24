@@ -510,16 +510,42 @@ class security {
         }
     }
 
+    /**
+     * Audit label for a submitted login name. Known accounts are named; anything else
+     * (typos, pasted passwords, probes) becomes a keyed fingerprint so it is never stored.
+     */
+    public static function auditUserLabel($user, $f3) {
+        if (!is_string($user) || $user === '') {
+            return 'none';
+        }
+        foreach (array('API_AUTH_USER', 'AMI_USER') as $key) {
+            $known = (string)$f3->get($key);
+            if ($known !== '' && hash_equals($known, $user)) {
+                return $known;
+            }
+        }
+        $key = (string)$f3->get('JWT_KEY');
+        return 'unknown:' . substr(hash_hmac('sha256', $user, $key !== '' ? $key : 'automasapi'), 0, 12);
+    }
+
+    public static function scrubLogValue($value) {
+        $value = preg_replace('/[\x00-\x1F\x7F]+/', ' ', (string)$value);
+        $value = preg_replace('/\bBearer\s+\S+/i', 'Bearer [redacted]', $value);
+        $value = preg_replace('/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/', '[redacted]', $value);
+        $value = preg_replace('/[A-Za-z0-9+\/_-]{40,}={0,2}/', '[redacted]', $value);
+        return substr($value, 0, 200);
+    }
+
     public static function logEvent($type, $context = array()) {
         $safe = array();
         foreach ($context as $k => $v) {
             $lk = strtolower((string)$k);
-            if (preg_match('/pass|secret|token|authorization|credential|pwd|hash|pin|register/', $lk)) {
+            if (preg_match('/pass|secret|token|authorization|credential|pwd|hash|pin|register|cookie|session|jwt|api_?key/', $lk)) {
                 $safe[$k] = '[redacted]';
                 continue;
             }
             if (is_scalar($v)) {
-                $safe[$k] = substr((string)$v, 0, 200);
+                $safe[$k] = self::scrubLogValue($v);
             } else {
                 $safe[$k] = '[complex]';
             }

@@ -7,4 +7,5 @@ backend  = auto
 maxretry = 5
 findtime = 300
 bantime  = 600
+port     = http,https
 action   = %(action_)s

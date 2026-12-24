@@ -11,6 +11,9 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 log() { mkdir -p "$(dirname "$LOG_FILE")"; echo "[$(date -Is)] $*" >>"$LOG_FILE"; echo "$*"; }
 
 [[ "$(id -u)" -eq 0 ]] || die "Run as root"
+if declare -F secure_package_source >/dev/null 2>&1; then
+  secure_package_source "$PKG_DIR"
+fi
 [[ -f "${PKG_DIR}/install.sh" ]] || die "install.sh missing"
 [[ -d "$APP_ROOT" ]] || die "Not installed; run bash install.sh first"
 [[ -f "${CONFIG_ROOT}/automasapi.conf" ]] || die "Missing config — refuse to update"
@@ -35,7 +38,7 @@ prune_backups
 rm -f "${STATE_DIR}/steps/deploy" "${STATE_DIR}/steps/perms"
 
 log "Updating from ${PKG_DIR}"
-bash "${PKG_DIR}/install.sh"
+bash "${PKG_DIR}/install.sh" "$@"
 
 prune_backups
 log "Update complete"

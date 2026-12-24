@@ -1,10 +1,13 @@
 [Unit]
 Description=Automas API lightweight security monitor
-After=network.target httpd.service fail2ban.service
+After=network.target httpd.service fail2ban.service auditd.service
 
 [Service]
 Type=oneshot
 ExecStart=/usr/local/sbin/automasapi-ctl security monitor
 TimeoutStartSec=15min
 Nice=10
-MemoryMax=128M
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+# Advisory metadata queries (dnf updateinfo) need more than the previous 128M.
+MemoryMax=512M

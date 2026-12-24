@@ -102,6 +102,7 @@ PRODUCTION_ROOT_FILES=(
   install-lib.sh
   install-security.sh
   install-ops.sh
+  install-hardening.sh
   update.sh
   upgrade.sh
   uninstall.sh
@@ -350,6 +351,7 @@ Contents:
   - Optional Automas Issabel theme sources under themes/automas_issabel
   - Essential docs (INSTALL, COMPATIBILITY, CDR_REPAIR, DISTRIBUTION, RELEASE)
   - CDR contract v4 retrieval, authenticated schema repair, and maintenance provisioning
+  - Audit remediation: advisory patching, ModSecurity DetectionOnly, web headers, auditd, auth audit
 
 Excluded (never ship):
   - Live automasapi.conf / .env / credentials
@@ -383,12 +385,14 @@ Management:
      sudo automasapi-ctl version|status|health|update|rollback
      sudo automasapi-ctl trusted-ip|https|security|firewall
      sudo automasapi-ctl theme install|update|status|restore|cleanup
+     sudo automasapi-ctl security advisories|patch|hardening|allow|audit
 
 Docs: docs/INSTALL.md, docs/DISTRIBUTION.md, docs/RELEASE.md
 EOF
 
 echo "-- create archive --"
-tar -C "$STAGE" -czf "$ARCHIVE" "$NAME"
+# Root-owned, not group/world writable: the installer runs these files as root.
+tar -C "$STAGE" --owner=0 --group=0 --numeric-owner --mode='go-w' -czf "$ARCHIVE" "$NAME"
 (
   cd "$OUT_DIR"
   sha256_file "$(basename "$ARCHIVE")" >"$(basename "$CHECKSUM")"

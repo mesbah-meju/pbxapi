@@ -89,7 +89,7 @@ class jwtauth {
             security::registerAuthFailure($f3);
             security::logEvent('authentication_failure', array(
                 'reason' => 'invalid_credentials',
-                'user' => is_string($user) ? substr($user, 0, 64) : ''
+                'user' => security::auditUserLabel($user, $f3)
             ));
             header($_SERVER['SERVER_PROTOCOL'] . ' 403 Forbidden', true, 403);
             die();
@@ -187,6 +187,7 @@ class jwtauth {
             $refreshData = JWT::decode($rnt, $key, array('HS256'));
         } catch (Exception $e) {
             if ($e->getMessage() === 'Expired token') {
+                security::logEvent('authentication_expired', array('reason' => 'refresh_token_expired'));
                 header('Content-Type: application/json;charset=utf-8');
                 echo json_encode(array('status' => 'expired', 'type' => 'refresh'));
                 die();
@@ -259,6 +260,11 @@ class jwtauth {
 
         $newJwt = JWT::encode($token, $key);
         $newRefresh = JWT::encode($tokenrefresh, $key);
+
+        security::logEvent('authentication_success', array(
+            'user' => security::auditUserLabel(isset($claimData['name']) ? (string)$claimData['name'] : '', $f3),
+            'method' => 'refresh_token'
+        ));
 
         header('Content-Type: application/json;charset=utf-8');
         echo json_encode(array(

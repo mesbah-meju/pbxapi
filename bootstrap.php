@@ -147,6 +147,8 @@ if ($reportUser !== '' && $reportPass !== '') {
 $f3->map('/authenticate', 'authenticate');
 $f3->map('/authenticate/@id', 'authenticate');
 $f3->route('POST /authenticate/renewtoken', 'authenticate->renew');
+// Browser CSP report-only violations (no authentication; write-only and rate limited).
+$f3->route('POST /cspreport', 'cspreport->post');
 
 $f3->route('GET /cdr/records', 'cdr->records');
 $f3->route('GET /cdr/latest', 'cdr->latest');

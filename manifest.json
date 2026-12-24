@@ -53,7 +53,34 @@
   "dependencies": {
     "packages": ["httpd", "php", "php-mysqlnd", "php-json", "mariadb", "sox"],
     "apache_modules": ["rewrite", "authz_core"],
-    "binaries": ["httpd", "php", "mysql", "sox", "sha256sum", "apachectl"]
+    "binaries": ["httpd", "php", "mysql", "sox", "sha256sum", "apachectl"],
+    "optional_packages": ["audit", "fail2ban", "mod_security", "mod_security_crs", "dnf-plugins-core"],
+    "optional_apache_modules": ["headers", "setenvif", "log_config", "security2"]
+  },
+  "security_hardening": {
+    "module": "install-hardening.sh",
+    "advisory_auto_patch_packages": ["shadow-utils"],
+    "tracked_advisories": ["RLSA-2026:121604"],
+    "advisory_status_source": "dnf updateinfo (vendor backports); upstream version strings are not compared",
+    "never_auto_upgraded": ["php*", "asterisk*", "issabel*", "freepbx*", "kernel*", "mariadb*", "httpd*", "openssh*", "openssl*", "glibc*", "systemd*", "dahdi*"],
+    "services_never_restarted": ["asterisk", "mariadb", "httpd (graceful reload only)", "php-fpm (reload only)"],
+    "modsecurity_default": "DetectionOnly",
+    "csp_mode": "report-only",
+    "approval_gated": [
+      "advisories outside the auto-patch list",
+      "ModSecurity blocking",
+      "CSRF origin enforcement",
+      "external script removal",
+      "AMI per-user ACLs and network restrictions"
+    ],
+    "managed_files": [
+      "/etc/httpd/conf.d/zz-automasapi-headers.conf",
+      "/etc/httpd/conf.d/zz-automasapi-modsecurity.conf",
+      "/etc/php.d/zz-automasapi-security.ini",
+      "/etc/audit/rules.d/automasapi.rules",
+      "/etc/fail2ban/jail.d/zz-automas-sshd.local"
+    ],
+    "rollback": "automasapi-ctl security hardening rollback [--packages] --confirm"
   },
   "apache": {
     "conf_template": "config/apache-automasapi.conf.example",
@@ -73,7 +100,8 @@
     "username_source": "amiadminuser (default admin)",
     "password_source": "/etc/issabel.conf amiadminpwd",
     "create_dedicated_user": false,
-    "modify_manager_permissions": false
+    "modify_manager_permissions": false,
+    "source_acl_restriction": "approval-gated (--apply-ami-hardening); localhost plus approved-ami-ips, verified by local login"
   },
   "install_copy": [
     { "src": "bootstrap.php", "dst": "/opt/automasapi/bootstrap.php" },
@@ -90,7 +118,9 @@
     { "src": "bin/automasapi-ctl", "dst": "/usr/local/sbin/automasapi-ctl" },
     { "src": "rollback.sh", "dst": "/usr/local/share/automasapi/rollback.sh" },
     { "src": "update.sh", "dst": "/usr/local/share/automasapi/update.sh" },
-    { "src": "verify-release.sh", "dst": "/usr/local/share/automasapi/verify-release.sh" }
+    { "src": "verify-release.sh", "dst": "/usr/local/share/automasapi/verify-release.sh" },
+    { "src": "install-hardening.sh", "dst": "/usr/local/share/automasapi/install-hardening.sh" },
+    { "src": "config/js/automas-jquery-backport.js", "dst": "/usr/local/share/automasapi/config/js/automas-jquery-backport.js" }
   ],
   "package_files": [
     "VERSION",
@@ -102,6 +132,7 @@
     "install-lib.sh",
     "install-security.sh",
     "install-ops.sh",
+    "install-hardening.sh",
     "migrations/apply-schema.sh",
     "update.sh",
     "upgrade.sh",
@@ -121,6 +152,7 @@
     "config/audit/automasapi.rules",
     "config/systemd/automasapi-security.service",
     "config/systemd/automasapi-security.timer",
+    "config/js/automas-jquery-backport.js",
     "docs/INSTALL.md",
     "docs/COMPATIBILITY.md",
     "docs/CDR_REPAIR.md",
@@ -152,6 +184,7 @@
     "POST /authenticate",
     "GET /authenticate/renewtoken",
     "POST /authenticate/renewtoken",
+    "POST /cspreport",
     "GET /cdr/records",
     "GET /cdr/latest",
     "GET /cdr/bounds",
@@ -243,7 +276,12 @@
       "/var/www/html/pbxapi",
       "/var/www/html/automasapi",
       "/etc/automasapi",
-      "/etc/httpd/conf.d/automasapi.conf"
+      "/etc/httpd/conf.d/automasapi.conf",
+      "/etc/httpd/conf.d/zz-automasapi-headers.conf",
+      "/etc/httpd/conf.d/zz-automasapi-modsecurity.conf",
+      "/etc/php.d/zz-automasapi-security.ini",
+      "/etc/audit/rules.d/automasapi.rules",
+      "/etc/fail2ban/jail.d/zz-automas-sshd.local"
     ],
     "retain_count": 5
   },

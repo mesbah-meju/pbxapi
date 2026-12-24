@@ -60,6 +60,11 @@ Usage: automasapi-ctl <command> [options]
   trusted-ip list|add|remove|status|enable|disable [addresses...]
   https enable|disable|status
   security status|scan|monitor|report
+  security advisories [--refresh]
+  security patch --advisory ID [--rollback] [--confirm]
+  security hardening status|apply|rollback [--packages] [--confirm]
+  security allow ami|mariadb list|add|remove [addresses...]
+  security audit
   firewall status
   admin status|prepare|verify
   theme install|update|status|restore|cleanup [--confirm]
@@ -136,6 +141,9 @@ cmd_health() {
     echo "PASS  fail2ban jail"
   else
     echo "INFO  fail2ban jail absent"
+  fi
+  if declare -F hardening_health_checks >/dev/null 2>&1; then
+    hardening_health_checks || fail=1
   fi
   echo "URL   /${PUBLIC_NAME}"
   [[ "$fail" -eq 0 ]] && echo "PASS: health" && return 0
@@ -253,7 +261,18 @@ cmd_security() {
         die "Security change reporting is not available"
       fi
       ;;
-    *) die "Usage: automasapi-ctl security status|scan [--quarantine]|monitor|report" ;;
+    advisories|patch|hardening|allow|audit)
+      declare -F security_hardening_cli >/dev/null 2>&1 || die "install-hardening.sh is required for this command"
+      shift || true
+      case "$action" in
+        advisories) security_advisories_cli "$@" ;;
+        patch) need_root; security_patch_cli "$@" ;;
+        hardening) security_hardening_cli "$@" ;;
+        allow) security_allow_cli "$@" ;;
+        audit) need_root; security_audit_cli ;;
+      esac
+      ;;
+    *) die "Usage: automasapi-ctl security status|scan [--quarantine]|monitor|report|advisories|patch|hardening|allow|audit" ;;
   esac
 }
 

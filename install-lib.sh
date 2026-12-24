@@ -4178,6 +4178,17 @@ elif [[ -f "${APP_ROOT}/install-ops.sh" ]]; then
   source "${APP_ROOT}/install-ops.sh"
 fi
 
+if [[ -f "$(dirname "${BASH_SOURCE[0]}")/install-hardening.sh" ]]; then
+  # shellcheck disable=SC1091
+  source "$(dirname "${BASH_SOURCE[0]}")/install-hardening.sh"
+elif [[ -f "${SHARE_ROOT}/install-hardening.sh" ]]; then
+  # shellcheck disable=SC1091
+  source "${SHARE_ROOT}/install-hardening.sh"
+elif [[ -f "${APP_ROOT}/install-hardening.sh" ]]; then
+  # shellcheck disable=SC1091
+  source "${APP_ROOT}/install-hardening.sh"
+fi
+
 theme_restore_managed_css() {
   local backup="$1" themes_dir dest
   [[ -f "${backup}/theme-managed-css.tgz" ]] || return 0

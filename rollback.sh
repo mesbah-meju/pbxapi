@@ -15,6 +15,8 @@ LOG_FILE="${LOG_ROOT}/rollback.log"
 BACKUP=""
 CONFIRM=0
 RESTORE_CONFIG=0
+RESTORE_HARDENING=0
+HARDENING_PACKAGES=0
 LIST=0
 
 die() { echo "ERROR: $*" >&2; exit 1; }
@@ -26,6 +28,12 @@ Usage:
   bash rollback.sh --list
   bash rollback.sh --latest --confirm [--restore-config]
   bash rollback.sh --backup PATH --confirm [--restore-config]
+  bash rollback.sh --restore-hardening [--hardening-packages] --confirm
+
+  --restore-hardening    Restore files changed by the audit-remediation phase (headers, PHP
+                         session ini, ModSecurity config, audit rules, Fail2ban jails, AMI ACLs,
+                         template and jQuery edits). Combine with --backup/--latest or use alone.
+  --hardening-packages   Also remove Automas-installed ModSecurity and undo advisory patches
 EOF
 }
 
@@ -47,6 +55,8 @@ while [[ $# -gt 0 ]]; do
       ;;
     --confirm) CONFIRM=1; shift ;;
     --restore-config) RESTORE_CONFIG=1; shift ;;
+    --restore-hardening) RESTORE_HARDENING=1; shift ;;
+    --hardening-packages) HARDENING_PACKAGES=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) die "Unknown option: $1" ;;
   esac
@@ -64,6 +74,18 @@ if [[ "$LIST" -eq 1 ]]; then
   else
     echo "(none)"
   fi
+  exit 0
+fi
+
+if [[ "$RESTORE_HARDENING" -eq 1 && -z "$BACKUP" ]]; then
+  declare -F hardening_rollback >/dev/null 2>&1 || die "install-hardening.sh is not available"
+  if [[ "$CONFIRM" -ne 1 ]]; then
+    echo "Plan: restore files changed by the audit-remediation phase$([[ "$HARDENING_PACKAGES" -eq 1 ]] && echo ', remove Automas-installed ModSecurity and undo advisory patches')"
+    echo "Re-run with --confirm to apply."
+    exit 0
+  fi
+  hardening_rollback "$HARDENING_PACKAGES"
+  log "Audit-remediation rollback complete"
   exit 0
 fi
 
@@ -122,6 +144,9 @@ if declare -F scan_webshells >/dev/null 2>&1; then
 fi
 if declare -F apply_webroot_hardening >/dev/null 2>&1; then
   apply_webroot_hardening
+fi
+if [[ "$RESTORE_HARDENING" -eq 1 ]] && declare -F hardening_rollback >/dev/null 2>&1; then
+  hardening_rollback "$HARDENING_PACKAGES"
 fi
 log "Rollback complete"
 echo "Restored from ${BACKUP}"
